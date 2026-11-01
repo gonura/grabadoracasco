@@ -1,0 +1,779 @@
+name: Crear APK Grabadora Casco
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Preparar repositorio
+        uses: actions/checkout@v4
+
+      - name: 2. Instalar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: 3. Instalar Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: 4. Generar estructura completa del proyecto Android
+        run: |
+          mkdir -p app/src/main/java/com/example/grabadoracasco
+          mkdir -p app/src/main/res/layout
+
+          cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "GrabadoraCasco"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '8.3.2' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.22' apply false
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+
+          android {
+              namespace 'com.example.grabadoracasco'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.example.grabadoracasco"
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = '17'
+              }
+          }
+
+          dependencies {
+              implementation 'androidx.core:core-ktx:1.12.0'
+              implementation 'androidx.appcompat:appcompat:1.6.1'
+              implementation 'com.google.android.material:material:1.11.0'
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:tools="http://schemas.android.com/tools">
+
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+              <uses-permission android:name="android.permission.BLUETOOTH" />
+              <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-permission
+                  android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+                  android:maxSdkVersion="28" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@android:drawable/ic_btn_speak_now"
+                  android:label="Grabadora Casco BT"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.AppCompat.NoActionBar"
+                  tools:targetApi="34">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="portrait">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+              </application>
+
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/activity_main.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="#121212"
+              android:gravity="center_horizontal"
+              android:orientation="vertical"
+              android:padding="20dp">
+
+              <TextView
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginBottom="16dp"
+                  android:gravity="center"
+                  android:text="GRABADORA CASCO HFP/SCO"
+                  android:textColor="#BDBDBD"
+                  android:textSize="18sp"
+                  android:textStyle="bold" />
+
+              <TextView
+                  android:id="@+id/tvStatus"
+                  android:layout_width="match_parent"
+                  android:layout_height="120dp"
+                  android:layout_marginBottom="24dp"
+                  android:background="#263238"
+                  android:gravity="center"
+                  android:padding="16dp"
+                  android:text="Desconectado"
+                  android:textColor="#FFFFFF"
+                  android:textSize="22sp"
+                  android:textStyle="bold" />
+
+              <Button
+                  android:id="@+id/btnForceSco"
+                  android:layout_width="match_parent"
+                  android:layout_height="96dp"
+                  android:layout_marginBottom="24dp"
+                  android:backgroundTint="#1565C0"
+                  android:padding="12dp"
+                  android:text="VINCULAR / FORZAR MICRÓFONO DEL CASCO"
+                  android:textColor="#FFFFFF"
+                  android:textSize="18sp"
+                  android:textStyle="bold" />
+
+              <Button
+                  android:id="@+id/btnRecord"
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_marginBottom="24dp"
+                  android:layout_weight="1"
+                  android:backgroundTint="#2E7D32"
+                  android:padding="16dp"
+                  android:text="INICIAR GRABACIÓN"
+                  android:textColor="#FFFFFF"
+                  android:textSize="24sp"
+                  android:textStyle="bold" />
+
+              <TextView
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginBottom="4dp"
+                  android:text="Último archivo guardado en:"
+                  android:textColor="#9E9E9E"
+                  android:textSize="14sp" />
+
+              <TextView
+                  android:id="@+id/tvFilePath"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:background="#1E1E1E"
+                  android:padding="12dp"
+                  android:text="Ninguna grabación realizada aún"
+                  android:textColor="#E0E0E0"
+                  android:textSize="14sp"
+                  android:typeface="monospace" />
+
+          </LinearLayout>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/example/grabadoracasco/MainActivity.kt
+          package com.example.grabadoracasco
+
+          import android.Manifest
+          import android.content.BroadcastReceiver
+          import android.content.ContentValues
+          import android.content.Context
+          import android.content.Intent
+          import android.content.IntentFilter
+          import android.content.pm.PackageManager
+          import android.graphics.Color
+          import android.media.AudioDeviceInfo
+          import android.media.AudioManager
+          import android.media.MediaRecorder
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.Environment
+          import android.os.Handler
+          import android.os.Looper
+          import android.os.ParcelFileDescriptor
+          import android.os.PowerManager
+          import android.provider.MediaStore
+          import android.view.WindowManager
+          import android.widget.Button
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.content.ContextCompat
+          import java.io.File
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+
+          class MainActivity : AppCompatActivity() {
+
+              private lateinit var tvStatus: TextView
+              private lateinit var btnForceSco: Button
+              private lateinit var btnRecord: Button
+              private lateinit var tvFilePath: TextView
+
+              private lateinit var audioManager: AudioManager
+              private var mediaRecorder: MediaRecorder? = null
+              private var activeFileDescriptor: ParcelFileDescriptor? = null
+              private var wakeLock: PowerManager.WakeLock? = null
+
+              private var isScoConnected = false
+              private var isRecording = false
+              private var startRecordWhenScoReady = false
+              private var selectedScoDevice: AudioDeviceInfo? = null
+              private var lastSavedDisplayPath: String = ""
+
+              private val mainHandler = Handler(Looper.getMainLooper())
+
+              private enum class AppState {
+                  DISCONNECTED,
+                  CONNECTING_SCO,
+                  SCO_READY,
+                  RECORDING
+              }
+
+              private val communicationDeviceListener =
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                      AudioManager.OnCommunicationDeviceChangedListener { device ->
+                          mainHandler.post {
+                              if (device != null && device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                                  onScoChannelEstablished()
+                              } else if (!isRecording && isScoConnected) {
+                                  isScoConnected = false
+                                  updateUiState(AppState.DISCONNECTED)
+                              }
+                          }
+                      }
+                  } else {
+                      null
+                  }
+
+              private val scoStateReceiver = object : BroadcastReceiver() {
+                  override fun onReceive(context: Context?, intent: Intent?) {
+                      if (intent?.action == AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED) {
+                          val state = intent.getIntExtra(
+                              AudioManager.EXTRA_SCO_AUDIO_STATE,
+                              AudioManager.SCO_AUDIO_STATE_ERROR
+                          )
+                          when (state) {
+                              AudioManager.SCO_AUDIO_STATE_CONNECTED -> {
+                                  onScoChannelEstablished()
+                              }
+                              AudioManager.SCO_AUDIO_STATE_DISCONNECTED -> {
+                                  if (isScoConnected || !isRecording) {
+                                      if (isRecording) {
+                                          Toast.makeText(
+                                              this@MainActivity,
+                                              "Se perdió el enlace con el casco. Deteniendo grabación.",
+                                              Toast.LENGTH_LONG
+                                          ).show()
+                                          stopRecordingAndReleaseSco()
+                                      } else if (tvStatus.text == "Conectando canal SCO...") {
+                                          // Esperando conexión
+                                      } else {
+                                          isScoConnected = false
+                                          updateUiState(AppState.DISCONNECTED)
+                                      }
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+
+              private val permissionLauncher = registerForActivityResult(
+                  ActivityResultContracts.RequestMultiplePermissions()
+              ) { permissions ->
+                  val allGranted = permissions.entries.all { it.value }
+                  if (allGranted) {
+                      Toast.makeText(this, "Permisos concedidos correctamente", Toast.LENGTH_SHORT).show()
+                  } else {
+                      Toast.makeText(
+                          this,
+                          "Se requieren permisos de Micrófono y Bluetooth para usar el intercomunicador",
+                          Toast.LENGTH_LONG
+                      ).show()
+                  }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_main)
+
+                  window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+                  tvStatus = findViewById(R.id.tvStatus)
+                  btnForceSco = findViewById(R.id.btnForceSco)
+                  btnRecord = findViewById(R.id.btnRecord)
+                  tvFilePath = findViewById(R.id.tvFilePath)
+
+                  audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+                  registerReceiver(
+                      scoStateReceiver,
+                      IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
+                  )
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && communicationDeviceListener != null) {
+                      audioManager.addOnCommunicationDeviceChangedListener(
+                          mainExecutor,
+                          communicationDeviceListener
+                      )
+                  }
+
+                  updateUiState(AppState.DISCONNECTED)
+                  checkAndRequestPermissions()
+
+                  btnForceSco.setOnClickListener {
+                      if (!checkAndRequestPermissions()) return@setOnClickListener
+
+                      if (isRecording) {
+                          Toast.makeText(
+                              this,
+                              "Detén la grabación antes de desconectar el micrófono del casco",
+                              Toast.LENGTH_SHORT
+                          ).show()
+                          return@setOnClickListener
+                      }
+
+                      if (isScoConnected) {
+                          releaseScoChannel()
+                          Toast.makeText(
+                              this,
+                              "Canal SCO liberado. Intercomunicador en modo música (A2DP).",
+                              Toast.LENGTH_SHORT
+                          ).show()
+                      } else {
+                          startRecordWhenScoReady = false
+                          forceHelmetScoConnection()
+                      }
+                  }
+
+                  btnRecord.setOnClickListener {
+                      if (!checkAndRequestPermissions()) return@setOnClickListener
+
+                      if (isRecording) {
+                          stopRecordingAndReleaseSco()
+                      } else {
+                          if (isScoConnected) {
+                              startAudioRecording()
+                          } else {
+                              Toast.makeText(
+                                  this,
+                                  "Activando micrófono del casco automáticamente...",
+                                  Toast.LENGTH_SHORT
+                              ).show()
+                              startRecordWhenScoReady = true
+                              forceHelmetScoConnection()
+                          }
+                      }
+                  }
+              }
+
+              private fun checkAndRequestPermissions(): Boolean {
+                  val requiredPermissions = mutableListOf(
+                      Manifest.permission.RECORD_AUDIO
+                  )
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                      requiredPermissions.add(Manifest.permission.BLUETOOTH_CONNECT)
+                  }
+
+                  if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                      requiredPermissions.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                  }
+
+                  val missingPermissions = requiredPermissions.filter {
+                      ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+                  }
+
+                  return if (missingPermissions.isNotEmpty()) {
+                      permissionLauncher.launch(missingPermissions.toTypedArray())
+                      false
+                  } else {
+                      true
+                  }
+              }
+
+              private fun forceHelmetScoConnection() {
+                  updateUiState(AppState.CONNECTING_SCO)
+
+                  try {
+                      audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          val scoDevice = audioManager.availableCommunicationDevices.firstOrNull {
+                              it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                          }
+
+                          if (scoDevice == null) {
+                              audioManager.mode = AudioManager.MODE_NORMAL
+                              updateUiState(AppState.DISCONNECTED)
+                              startRecordWhenScoReady = false
+                              Toast.makeText(
+                                  this,
+                                  "No se detectó intercomunicador Bluetooth (HFP). Verifica que esté encendido y conectado.",
+                                  Toast.LENGTH_LONG
+                              ).show()
+                              return
+                          }
+
+                          selectedScoDevice = scoDevice
+                          val success = audioManager.setCommunicationDevice(scoDevice)
+
+                          if (!success) {
+                              audioManager.mode = AudioManager.MODE_NORMAL
+                              updateUiState(AppState.DISCONNECTED)
+                              startRecordWhenScoReady = false
+                              Toast.makeText(
+                                  this,
+                                  "No se pudo fijar el intercomunicador como dispositivo de comunicación.",
+                                  Toast.LENGTH_LONG
+                              ).show()
+                              return
+                          }
+
+                          @Suppress("DEPRECATION")
+                          audioManager.startBluetoothSco()
+                          @Suppress("DEPRECATION")
+                          audioManager.isBluetoothScoOn = true
+
+                          mainHandler.postDelayed({
+                              if (!isScoConnected && audioManager.communicationDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                                  onScoChannelEstablished()
+                              }
+                          }, 1200)
+
+                      } else {
+                          if (!audioManager.isBluetoothScoAvailableOffCall) {
+                              audioManager.mode = AudioManager.MODE_NORMAL
+                              updateUiState(AppState.DISCONNECTED)
+                              startRecordWhenScoReady = false
+                              Toast.makeText(
+                                  this,
+                                  "Este teléfono no soporta audio Bluetooth SCO fuera de llamadas.",
+                                  Toast.LENGTH_LONG
+                              ).show()
+                              return
+                          }
+
+                          @Suppress("DEPRECATION")
+                          audioManager.startBluetoothSco()
+                          @Suppress("DEPRECATION")
+                          audioManager.isBluetoothScoOn = true
+                      }
+
+                      mainHandler.postDelayed({
+                          if (!isScoConnected && !isRecording && tvStatus.text == "Conectando canal SCO...") {
+                              releaseScoChannel()
+                              startRecordWhenScoReady = false
+                              Toast.makeText(
+                                  this,
+                                  "Tiempo agotado al conectar con el micrófono del casco. ¿Está encendido?",
+                                  Toast.LENGTH_LONG
+                              ).show()
+                          }
+                      }, 8000)
+
+                  } catch (e: SecurityException) {
+                      audioManager.mode = AudioManager.MODE_NORMAL
+                      updateUiState(AppState.DISCONNECTED)
+                      Toast.makeText(this, "Error de permisos Bluetooth: ${e.message}", Toast.LENGTH_LONG).show()
+                  } catch (e: Exception) {
+                      audioManager.mode = AudioManager.MODE_NORMAL
+                      updateUiState(AppState.DISCONNECTED)
+                      Toast.makeText(this, "Error al abrir canal SCO: ${e.message}", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun onScoChannelEstablished() {
+                  if (isScoConnected) return
+                  isScoConnected = true
+
+                  if (!isRecording) {
+                      updateUiState(AppState.SCO_READY)
+                  }
+
+                  if (startRecordWhenScoReady && !isRecording) {
+                      startRecordWhenScoReady = false
+                      mainHandler.postDelayed({
+                          if (isScoConnected && !isRecording) {
+                              startAudioRecording()
+                          }
+                      }, 400)
+                  }
+              }
+
+              private fun startAudioRecording() {
+                  try {
+                      acquireWakeLock()
+
+                      val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                      val fileName = "Casco_$timestamp.m4a"
+
+                      val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          MediaRecorder(this)
+                      } else {
+                          @Suppress("DEPRECATION")
+                          MediaRecorder()
+                      }
+
+                      recorder.setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                      recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                      recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                      recorder.setAudioEncodingBitRate(128000)
+                      recorder.setAudioSamplingRate(44100)
+
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                          val scoAudioDevice = selectedScoDevice ?: audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                              .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+                          if (scoAudioDevice != null) {
+                              recorder.setPreferredDevice(scoAudioDevice)
+                          }
+                      }
+
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          val relativePath = "${Environment.DIRECTORY_MUSIC}/GrabacionesCasco"
+                          val contentValues = ContentValues().apply {
+                              put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                              put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+                              put(MediaStore.Audio.Media.RELATIVE_PATH, relativePath)
+                              put(MediaStore.Audio.Media.DATE_ADDED, System.currentTimeMillis() / 1000)
+                          }
+
+                          val resolver = contentResolver
+                          val audioUri: Uri = resolver.insert(
+                              MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                              contentValues
+                          ) ?: throw IllegalStateException("No se pudo crear el archivo en MediaStore")
+
+                          activeFileDescriptor = resolver.openFileDescriptor(audioUri, "w")
+                          val fd = activeFileDescriptor?.fileDescriptor
+                              ?: throw IllegalStateException("No se pudo abrir el FileDescriptor de salida")
+
+                          recorder.setOutputFile(fd)
+                          lastSavedDisplayPath = "$relativePath/$fileName"
+                      } else {
+                          val musicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+                          val folder = File(musicDir, "GrabacionesCasco")
+                          if (!folder.exists()) {
+                              folder.mkdirs()
+                          }
+                          val outputFile = File(folder, fileName)
+                          recorder.setOutputFile(outputFile.absolutePath)
+                          lastSavedDisplayPath = outputFile.absolutePath
+                      }
+
+                      recorder.prepare()
+                      recorder.start()
+
+                      mediaRecorder = recorder
+                      isRecording = true
+                      updateUiState(AppState.RECORDING)
+                      tvFilePath.text = "Grabando en:\n$lastSavedDisplayPath"
+
+                  } catch (e: Exception) {
+                      releaseWakeLock()
+                      isRecording = false
+                      Toast.makeText(
+                          this,
+                          "Error al iniciar la grabación: ${e.message}",
+                          Toast.LENGTH_LONG
+                      ).show()
+                      releaseScoChannel()
+                  }
+              }
+
+              private fun stopRecordingAndReleaseSco() {
+                  if (isRecording) {
+                      try {
+                          mediaRecorder?.apply {
+                              stop()
+                              reset()
+                              release()
+                          }
+                      } catch (e: Exception) {
+                          Toast.makeText(
+                              this,
+                              "Advertencia al cerrar el archivo: ${e.message}",
+                              Toast.LENGTH_SHORT
+                          ).show()
+                      } finally {
+                          mediaRecorder = null
+                          isRecording = false
+                          try {
+                              activeFileDescriptor?.close()
+                          } catch (_: Exception) {
+                          }
+                          activeFileDescriptor = null
+                          releaseWakeLock()
+                      }
+
+                      tvFilePath.text = lastSavedDisplayPath
+                      Toast.makeText(
+                          this,
+                          "Grabación guardada en:\n$lastSavedDisplayPath",
+                          Toast.LENGTH_LONG
+                      ).show()
+                  }
+
+                  releaseScoChannel()
+              }
+
+              private fun releaseScoChannel() {
+                  mainHandler.removeCallbacksAndMessages(null)
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          audioManager.clearCommunicationDevice()
+                      }
+                      @Suppress("DEPRECATION")
+                      if (audioManager.isBluetoothScoOn) {
+                          audioManager.isBluetoothScoOn = false
+                      }
+                      @Suppress("DEPRECATION")
+                      audioManager.stopBluetoothSco()
+                  } catch (_: Exception) {
+                  } finally {
+                      audioManager.mode = AudioManager.MODE_NORMAL
+                      isScoConnected = false
+                      selectedScoDevice = null
+                      updateUiState(AppState.DISCONNECTED)
+                  }
+              }
+
+              private fun updateUiState(state: AppState) {
+                  when (state) {
+                      AppState.DISCONNECTED -> {
+                          tvStatus.text = "Desconectado"
+                          tvStatus.setBackgroundColor(Color.parseColor("#37474F"))
+                          btnForceSco.text = "VINCULAR / FORZAR MICRÓFONO DEL CASCO"
+                          btnForceSco.setBackgroundColor(Color.parseColor("#1565C0"))
+                          btnRecord.text = "INICIAR GRABACIÓN"
+                          btnRecord.setBackgroundColor(Color.parseColor("#2E7D32"))
+                      }
+                      AppState.CONNECTING_SCO -> {
+                          tvStatus.text = "Conectando canal SCO..."
+                          tvStatus.setBackgroundColor(Color.parseColor("#E65100"))
+                          btnForceSco.text = "CONECTANDO CON EL CASCO..."
+                          btnForceSco.setBackgroundColor(Color.parseColor("#EF6C00"))
+                      }
+                      AppState.SCO_READY -> {
+                          tvStatus.text = "Micrófono del Casco Listo (SCO Activo)"
+                          tvStatus.setBackgroundColor(Color.parseColor("#00695C"))
+                          btnForceSco.text = "DESCONECTAR CANAL SCO (VOLVER A MÚSICA)"
+                          btnForceSco.setBackgroundColor(Color.parseColor("#455A64"))
+                          btnRecord.text = "INICIAR GRABACIÓN"
+                          btnRecord.setBackgroundColor(Color.parseColor("#2E7D32"))
+                      }
+                      AppState.RECORDING -> {
+                          tvStatus.text = "Grabando..."
+                          tvStatus.setBackgroundColor(Color.parseColor("#B71C1C"))
+                          btnForceSco.text = "MICRÓFONO DEL CASCO EN USO"
+                          btnForceSco.setBackgroundColor(Color.parseColor("#263238"))
+                          btnRecord.text = "DETENER GRABACIÓN"
+                          btnRecord.setBackgroundColor(Color.parseColor("#D32F2F"))
+                      }
+                  }
+              }
+
+              private fun acquireWakeLock() {
+                  if (wakeLock == null) {
+                      val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+                      wakeLock = powerManager.newWakeLock(
+                          PowerManager.PARTIAL_WAKE_LOCK,
+                          "GrabadoraCasco::MicRecordingWakeLock"
+                      )
+                  }
+                  if (wakeLock?.isHeld == false) {
+                      wakeLock?.acquire(4 * 60 * 60 * 1000L)
+                  }
+              }
+
+              private fun releaseWakeLock() {
+                  try {
+                      if (wakeLock?.isHeld == true) {
+                          wakeLock?.release()
+                      }
+                  } catch (_: Exception) {
+                  }
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  stopRecordingAndReleaseSco()
+                  try {
+                      unregisterReceiver(scoStateReceiver)
+                  } catch (_: Exception) {
+                  }
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && communicationDeviceListener != null) {
+                      try {
+                          audioManager.removeOnCommunicationDeviceChangedListener(communicationDeviceListener)
+                      } catch (_: Exception) {
+                      }
+                  }
+              }
+          }
+          EOF
+
+      - name: 5. Compilar el archivo APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: 6. Subir APK listo para descargar
+        uses: actions/upload-artifact@v4
+        with:
+          name: GrabadoraCasco-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
