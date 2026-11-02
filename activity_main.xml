@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#121212"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <!-- Título Superior -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="16dp"
+        android:gravity="center"
+        android:text="GRABADORA CASCO HFP/SCO"
+        android:textColor="#BDBDBD"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+
+    <!-- Indicador de Estado Grande (Texto / Color dinámico) -->
+    <TextView
+        android:id="@+id/tvStatus"
+        android:layout_width="match_parent"
+        android:layout_height="120dp"
+        android:layout_marginBottom="24dp"
+        android:background="#263238"
+        android:gravity="center"
+        android:padding="16dp"
+        android:text="Desconectado"
+        android:textColor="#FFFFFF"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <!-- Botón Grande 1: Vincular / Forzar Micrófono del Casco -->
+    <Button
+        android:id="@+id/btnForceSco"
+        android:layout_width="match_parent"
+        android:layout_height="96dp"
+        android:layout_marginBottom="24dp"
+        android:backgroundTint="#1565C0"
+        android:padding="12dp"
+        android:text="VINCULAR / FORZAR MICRÓFONO DEL CASCO"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"
+        android:textStyle="bold" />
+
+    <!-- Botón Gigante 2: Iniciar / Detener Grabación -->
+    <Button
+        android:id="@+id/btnRecord"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginBottom="24dp"
+        android:layout_weight="1"
+        android:backgroundTint="#2E7D32"
+        android:padding="16dp"
+        android:text="INICIAR GRABACIÓN"
+        android:textColor="#FFFFFF"
+        android:textSize="24sp"
+        android:textStyle="bold" />
+
+    <!-- Etiqueta Informativa de Ruta de Archivo -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="4dp"
+        android:text="Último archivo guardado en:"
+        android:textColor="#9E9E9E"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/tvFilePath"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#1E1E1E"
+        android:padding="12dp"
+        android:text="Ninguna grabación realizada aún"
+        android:textColor="#E0E0E0"
+        android:textSize="14sp"
+        android:typeface="monospace" />
+
+</LinearLayout>
