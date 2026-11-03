@@ -1828,7 +1828,7 @@ jobs:
                               lastSavedDisplayPath = "${dst.absolutePath} (${src.length() / 1024} KB)"
                           }
 
-                          tvFilePath.text = "Guardado: $lastSavedDisplayPath\nToca '▶️ OÍR ÚLTIMO' para escucharlo."
+                          tvFilePath.text = "Guardado: $lastSavedDisplayPath - Toca OIR ULTIMO para escucharlo."
                           Toast.makeText(this, "Guardado: $fileName", Toast.LENGTH_SHORT).show()
 
                       } catch (t: Throwable) {
