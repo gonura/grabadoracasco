@@ -1,7 +1,5 @@
 ### Código para pegar en `.github/workflows/compilar.yml` desde tu celular:
 
-*(Consejo importante antes de instalar el nuevo APK en tu Xiaomi: **desinstala primero la versión anterior** desde Ajustes -> Aplicaciones -> Grabadora Casco, para que HyperOS limpie el caché del ícono viejo, y luego instala este nuevo).*
-
 ```yaml
 name: Crear APK Casco Lab v3 HyperOS
 
