@@ -170,6 +170,7 @@ jobs:
                           android:foregroundServiceType="microphone" />
 
                   </application>
+
               </manifest>
           ''')
 
@@ -228,7 +229,11 @@ jobs:
                               .build()
 
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                              startForeground(101, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                              startForeground(
+                                  101,
+                                  notification,
+                                  ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                              )
                           } else {
                               startForeground(101, notification)
                           }
@@ -978,7 +983,7 @@ jobs:
 
                   @Volatile private var optUseCallAudioFocus = true
                   @Volatile private var optUseLegacySco = true
-                  @Volatile private var optUseCommDevice = true
+                  @Volatile private var optUseCommDev = true
                   @Volatile private var optMonitoring = false
 
                   private val audioModes = listOf(
@@ -1344,7 +1349,7 @@ jobs:
                       btnPreset1.setOnClickListener {
                           optUseCallAudioFocus = true
                           optUseLegacySco = true
-                          optUseCommDevice = true
+                          optUseCommDev = true
                           audioModeIdx = 0
                           audioSourceIdx = 0
                           applyRoutingNow("Preset 1: Llamada WhatsApp (HyperOS)")
@@ -1353,7 +1358,7 @@ jobs:
                       btnPreset2.setOnClickListener {
                           optUseCallAudioFocus = true
                           optUseLegacySco = true
-                          optUseCommDevice = false
+                          optUseCommDev = false
                           audioModeIdx = 1
                           audioSourceIdx = 0
                           applyRoutingNow("Preset 2: Llamada Celular (MODE_IN_CALL)")
@@ -1362,7 +1367,7 @@ jobs:
                       btnPreset3.setOnClickListener {
                           optUseCallAudioFocus = true
                           optUseLegacySco = true
-                          optUseCommDevice = true
+                          optUseCommDev = true
                           audioModeIdx = 0
                           audioSourceIdx = 2
                           applyRoutingNow("Preset 3: Asistente de Voz BT")
@@ -1371,7 +1376,7 @@ jobs:
                       btnPreset4.setOnClickListener {
                           optUseCallAudioFocus = false
                           optUseLegacySco = false
-                          optUseCommDevice = false
+                          optUseCommDev = false
                           preferredInputDevice = null
                           audioModeIdx = 2
                           audioSourceIdx = 1
@@ -1389,8 +1394,8 @@ jobs:
                       }
 
                       btnToggleCommDev.setOnClickListener {
-                          optUseCommDevice = !optUseCommDevice
-                          applyRoutingNow("CommDevice cambiado")
+                          optUseCommDev = !optUseCommDev
+                          applyRoutingNow("CommDev cambiado")
                       }
 
                       btnCycleAudioMode.setOnClickListener {
@@ -1445,8 +1450,8 @@ jobs:
                       btnToggleSco.text = "BluetoothSco: ${if (optUseLegacySco) "ON" else "OFF"}"
                       btnToggleSco.setBackgroundColor(if (optUseLegacySco) onColor else offColor)
 
-                      btnToggleCommDev.text = "CommDev: ${if (optUseCommDevice) "ON" else "OFF"}"
-                      btnToggleCommDev.setBackgroundColor(if (optUseCommDevice) onColor else offColor)
+                      btnToggleCommDev.text = "CommDev: ${if (optUseCommDev) "ON" else "OFF"}"
+                      btnToggleCommDev.setBackgroundColor(if (optUseCommDev) onColor else offColor)
 
                       btnCycleAudioMode.text = "Modo: ${audioModes[audioModeIdx].second}"
                       btnCycleAudioMode.setBackgroundColor(cycleColor)
@@ -1474,7 +1479,7 @@ jobs:
                           audioManager.mode = audioModes[audioModeIdx].first
 
                           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                              if (optUseCommDevice) {
+                              if (optUseCommDev) {
                                   val btSink = audioManager.availableCommunicationDevices.firstOrNull {
                                       it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
                                           it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
@@ -1498,7 +1503,7 @@ jobs:
 
                           mainHandler.postDelayed({
                               rebuildMixerStrips()
-                              if (optUseLegacySco || optUseCommDevice) {
+                              if (optUseLegacySco || optUseCommDev) {
                                   val btInput = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
                                       .firstOrNull {
                                           it.isSource && (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
@@ -1664,7 +1669,7 @@ jobs:
                                       ) {
                                           optUseCallAudioFocus = true
                                           optUseLegacySco = true
-                                          optUseCommDevice = true
+                                          optUseCommDev = true
                                           applyRoutingNow("Forzando Mic BT: ${device.productName}")
                                       } else {
                                           restartStreamRequested = true
@@ -1916,4 +1921,494 @@ jobs:
                       }
                   }
 
-                  private fun create
+                  private fun createConfiguredAudioRecord(sampleRate: Int): AudioRecord? {
+                      return try {
+                          val source = audioSources[audioSourceIdx].first
+                          val minBuf = AudioRecord.getMinBufferSize(
+                              sampleRate,
+                              AudioFormat.CHANNEL_IN_MONO,
+                              AudioFormat.ENCODING_PCM_16BIT
+                          ).coerceAtLeast(4096)
+
+                          val rec = AudioRecord(
+                              source,
+                              sampleRate,
+                              AudioFormat.CHANNEL_IN_MONO,
+                              AudioFormat.ENCODING_PCM_16BIT,
+                              minBuf * 4
+                          )
+
+                          val pref = preferredInputDevice
+                          if (pref != null) {
+                              rec.setPreferredDevice(pref)
+                          }
+                          rec.startRecording()
+                          if (pref != null) {
+                              rec.setPreferredDevice(pref)
+                          }
+                          rec
+                      } catch (_: Throwable) {
+                          null
+                      }
+                  }
+
+                  private fun feedPcmToAacCodec(pcmBytes: ByteArray, length: Int, sampleRate: Int) {
+                      val codec = activeMediaCodec ?: return
+                      try {
+                          val inIdx = codec.dequeueInputBuffer(5000)
+                          if (inIdx >= 0) {
+                              val inBuf = codec.getInputBuffer(inIdx)
+                              inBuf?.clear()
+                              val toWrite = min(length, inBuf?.remaining() ?: length)
+                              inBuf?.put(pcmBytes, 0, toWrite)
+                              codec.queueInputBuffer(inIdx, 0, toWrite, codecPresentationTimeUs, 0)
+                              val samplesCount = toWrite / 2
+                              codecPresentationTimeUs += (samplesCount * 1_000_000L) / sampleRate
+                          }
+
+                          val bufferInfo = MediaCodec.BufferInfo()
+                          while (true) {
+                              val outIdx = codec.dequeueOutputBuffer(bufferInfo, 0)
+                              if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                                  if (currentExt == AudioExt.M4A && activeMediaMuxer != null && !isMuxerStarted) {
+                                      muxerTrackIndex = activeMediaMuxer!!.addTrack(codec.outputFormat)
+                                      activeMediaMuxer!!.start()
+                                      isMuxerStarted = true
+                                  }
+                              } else if (outIdx >= 0) {
+                                  val outBuf = codec.getOutputBuffer(outIdx)
+                                  if (outBuf != null && bufferInfo.size > 0 && (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                                      outBuf.position(bufferInfo.offset)
+                                      outBuf.limit(bufferInfo.offset + bufferInfo.size)
+
+                                      if (currentExt == AudioExt.M4A && isMuxerStarted) {
+                                          activeMediaMuxer?.writeSampleData(muxerTrackIndex, outBuf, bufferInfo)
+                                          recordedBytesCount += bufferInfo.size
+                                      } else if (currentExt == AudioExt.AAC) {
+                                          val packetLen = bufferInfo.size + 7
+                                          val adtsPacket = ByteArray(packetLen)
+                                          addAdtsHeader(adtsPacket, packetLen, sampleRate)
+                                          outBuf.get(adtsPacket, 7, bufferInfo.size)
+                                          aacFileOut?.write(adtsPacket)
+                                          recordedBytesCount += packetLen
+                                      }
+                                  }
+                                  codec.releaseOutputBuffer(outIdx, false)
+                              } else {
+                                  break
+                              }
+                          }
+                      } catch (_: Throwable) {
+                      }
+                  }
+
+                  private fun addAdtsHeader(packet: ByteArray, packetLen: Int, sampleRate: Int) {
+                      val profile = 2
+                      val freqIdx = when (sampleRate) {
+                          48000 -> 3
+                          44100 -> 4
+                          24000 -> 6
+                          22050 -> 7
+                          16000 -> 8
+                          8000 -> 11
+                          else -> 8
+                      }
+                      val chanCfg = 1
+                      packet[0] = 0xFF.toByte()
+                      packet[1] = 0xF9.toByte()
+                      packet[2] = (((profile - 1) shl 6) + (freqIdx shl 2) + (chanCfg shr 2)).toByte()
+                      packet[3] = (((chanCfg and 3) shl 6) + (packetLen shr 11)).toByte()
+                      packet[4] = ((packetLen and 0x7FF) shr 3).toByte()
+                      packet[5] = (((packetLen and 7) shl 5) + 0x1F).toByte()
+                      packet[6] = 0xFC.toByte()
+                  }
+
+                  private fun updateObsUi(routedDevice: AudioDeviceInfo?, db: Float) {
+                      try {
+                          masterMeterView.updateLevel(db, true)
+                          tvMasterDb.text = String.format(Locale.US, "%.1f dB", db)
+
+                          val routedId = routedDevice?.id ?: -1
+                          if (routedDevice != null) {
+                              val isBt = routedDevice.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                                  routedDevice.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                              tvKernelMic.text = "Mic Real Activo: ${formatDeviceLabel(routedDevice)}"
+                              tvKernelMic.setTextColor(
+                                  if (isBt) Color.parseColor("#4ADE80") else Color.parseColor("#FACC15")
+                              )
+                          }
+
+                          for ((id, strip) in mixerStrips) {
+                              if (id == routedId) {
+                                  strip.meterView.updateLevel(db, true)
+                                  strip.dbTextView.text = String.format(Locale.US, "%.1f dB", db)
+                                  strip.dbTextView.setTextColor(Color.WHITE)
+                                  strip.badgeView.text = "🟢 ACTIVO"
+                                  strip.badgeView.setTextColor(Color.parseColor("#4ADE80"))
+                              } else {
+                                  strip.meterView.updateLevel(-60f, false)
+                                  strip.dbTextView.text = "-60 dB"
+                                  strip.dbTextView.setTextColor(Color.parseColor("#71717A"))
+                                  strip.badgeView.text = "ESPERA"
+                                  strip.badgeView.setTextColor(Color.parseColor("#A1A1AA"))
+                              }
+                          }
+
+                          if (isRecordingFile) {
+                              val elapsed = (System.currentTimeMillis() - recordingStartTime) / 1000
+                              val sizeKb = if (activeMediaRecorder != null) {
+                                  (tempRecordFile?.length() ?: 0L) / 1024
+                              } else {
+                                  recordedBytesCount / 1024
+                              }
+                              btnRecord.text = String.format(
+                                  Locale.US,
+                                  "⏹ PARAR .%s (%02d:%02d | %d KB)",
+                                  getEffectiveExtensionString().uppercase(),
+                                  elapsed / 60,
+                                  elapsed % 60,
+                                  sizeKb
+                              )
+                          }
+                      } catch (_: Throwable) {
+                      }
+                  }
+
+                  private fun startRecordingAudio() {
+                      try {
+                          acquireWakeLock()
+                          startBackgroundKeepAliveService()
+
+                          if (optMonitoring) {
+                              optMonitoring = false
+                              refreshLabButtonsUi()
+                          }
+
+                          recordingStartTime = System.currentTimeMillis()
+                          recordedBytesCount = 0L
+                          lockedSampleRate = getActiveTargetSampleRate()
+                          lockedWavBits = wavBits[wavBitIdx].first
+
+                          val extStr = getEffectiveExtensionString()
+                          val outFile = File(externalCacheDir ?: cacheDir, "captura_temp.$extStr")
+                          if (outFile.exists()) outFile.delete()
+                          tempRecordFile = outFile
+
+                          when (currentExt) {
+                              AudioExt.WAV -> {
+                                  val raf = RandomAccessFile(outFile, "rw")
+                                  raf.write(ByteArray(44))
+                                  wavRaf = raf
+                                  restartStreamRequested = true
+                                  isRecordingFile = true
+                              }
+
+                              AudioExt.M4A, AudioExt.AAC -> {
+                                  val br = if (currentExt == AudioExt.M4A) m4aBitrates[m4aBitrateIdx] else aacBitrates[aacBitrateIdx]
+                                  val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, lockedSampleRate, 1)
+                                  format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                                  format.setInteger(MediaFormat.KEY_BIT_RATE, br)
+                                  format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
+
+                                  val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+                                  codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                                  codec.start()
+                                  activeMediaCodec = codec
+                                  codecPresentationTimeUs = 0L
+
+                                  if (currentExt == AudioExt.M4A) {
+                                      activeMediaMuxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                                      muxerTrackIndex = -1
+                                      isMuxerStarted = false
+                                  } else {
+                                      aacFileOut = FileOutputStream(outFile)
+                                  }
+                                  restartStreamRequested = true
+                                  isRecordingFile = true
+                              }
+
+                              AudioExt.OGG -> {
+                                  val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
+                                  mr.setAudioSource(audioSources[audioSourceIdx].first)
+                                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                      mr.setOutputFormat(MediaRecorder.OutputFormat.OGG)
+                                      mr.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
+                                  } else {
+                                      mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                                      mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                                  }
+                                  mr.setAudioEncodingBitRate(oggBitrates[oggBitrateIdx])
+                                  mr.setAudioSamplingRate(lockedSampleRate)
+                                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && preferredInputDevice != null) {
+                                      mr.setPreferredDevice(preferredInputDevice)
+                                  }
+                                  mr.setOutputFile(outFile.absolutePath)
+                                  mr.prepare()
+                                  mr.start()
+                                  activeMediaRecorder = mr
+                                  isRecordingFile = true
+                              }
+
+                              AudioExt.AMR -> {
+                                  val isWb = amrCodecs[amrCodecIdx].first
+                                  val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
+                                  mr.setAudioSource(audioSources[audioSourceIdx].first)
+                                  if (extStr == "3gp") {
+                                      mr.setOutputFormat(MediaRecorder.OutputFormat.THREE_GPP)
+                                  } else {
+                                      mr.setOutputFormat(if (isWb) MediaRecorder.OutputFormat.AMR_WB else MediaRecorder.OutputFormat.AMR_NB)
+                                  }
+                                  mr.setAudioEncoder(if (isWb) MediaRecorder.AudioEncoder.AMR_WB else MediaRecorder.AudioEncoder.AMR_NB)
+                                  mr.setAudioEncodingBitRate(amrBitrates[amrBitrateIdx].first)
+                                  mr.setAudioSamplingRate(if (isWb) 16000 else 8000)
+                                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && preferredInputDevice != null) {
+                                      mr.setPreferredDevice(preferredInputDevice)
+                                  }
+                                  mr.setOutputFile(outFile.absolutePath)
+                                  mr.prepare()
+                                  mr.start()
+                                  activeMediaRecorder = mr
+                                  isRecordingFile = true
+                              }
+                          }
+
+                          btnRecord.setBackgroundColor(Color.parseColor("#DC2626"))
+                          tvFilePath.text = "Grabando en formato .${extStr.uppercase()} (${lockedSampleRate} Hz)..."
+
+                      } catch (t: Throwable) {
+                          isRecordingFile = false
+                          Toast.makeText(this, "Error al iniciar .${currentExt.ext}: ${t.message}", Toast.LENGTH_LONG).show()
+                      }
+                  }
+
+                  private fun stopRecordingAudio() {
+                      isRecordingFile = false
+                      releaseWakeLock()
+                      val extStr = getEffectiveExtensionString()
+                      btnRecord.text = "🔴 GRABAR (.${extStr.uppercase()})"
+                      btnRecord.setBackgroundColor(Color.parseColor("#15803D"))
+
+                      try {
+                          when (currentExt) {
+                              AudioExt.WAV -> {
+                                  val raf = wavRaf
+                                  val audioLen = recordedBytesCount
+                                  val dataLen = audioLen + 36
+                                  val sr = lockedSampleRate.toLong()
+                                  val bytesPerSample = lockedWavBits / 8
+                                  val byteRate = sr * bytesPerSample
+                                  if (raf != null) {
+                                      raf.seek(0)
+                                      raf.write(createWavHeader(audioLen, dataLen, sr, 1, byteRate, lockedWavBits))
+                                      raf.close()
+                                  }
+                                  wavRaf = null
+                              }
+
+                              AudioExt.M4A, AudioExt.AAC -> {
+                                  try {
+                                      activeMediaCodec?.stop()
+                                      activeMediaCodec?.release()
+                                  } catch (_: Throwable) {
+                                  }
+                                  activeMediaCodec = null
+
+                                  try {
+                                      if (isMuxerStarted) {
+                                          activeMediaMuxer?.stop()
+                                      }
+                                      activeMediaMuxer?.release()
+                                  } catch (_: Throwable) {
+                                  }
+                                  activeMediaMuxer = null
+                                  isMuxerStarted = false
+
+                                  try {
+                                      aacFileOut?.flush()
+                                      aacFileOut?.close()
+                                  } catch (_: Throwable) {
+                                  }
+                                  aacFileOut = null
+                              }
+
+                              AudioExt.OGG, AudioExt.AMR -> {
+                                  try {
+                                      activeMediaRecorder?.apply {
+                                          stop()
+                                          reset()
+                                          release()
+                                      }
+                                  } catch (_: Throwable) {
+                                  }
+                                  activeMediaRecorder = null
+                                  restartStreamRequested = true
+                              }
+                          }
+
+                          val src = tempRecordFile
+                          if (src == null || !src.exists() || src.length() <= 16L) {
+                              tvFilePath.text = "El archivo grabado está vacío."
+                              return
+                          }
+
+                          val playableCopy = File(externalCacheDir ?: cacheDir, "ultimo_grabado.$extStr")
+                          src.copyTo(playableCopy, overwrite = true)
+                          lastSavedLocalFile = playableCopy
+
+                          val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                          val fileName = "Casco_$timestamp.$extStr"
+
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                              val relPath = "${Environment.DIRECTORY_MUSIC}/GrabacionesCasco"
+                              val values = ContentValues().apply {
+                                  put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                                  put(MediaStore.Audio.Media.MIME_TYPE, currentExt.mime)
+                                  put(MediaStore.Audio.Media.RELATIVE_PATH, relPath)
+                                  put(MediaStore.Audio.Media.DATE_ADDED, System.currentTimeMillis() / 1000)
+                              }
+                              val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                              if (uri != null) {
+                                  contentResolver.openOutputStream(uri)?.use { out ->
+                                      FileInputStream(src).use { input -> input.copyTo(out) }
+                                  }
+                              }
+                              lastSavedDisplayPath = "$relPath/$fileName (${src.length() / 1024} KB)"
+                          } else {
+                              val dir = File(
+                                  Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                                  "GrabacionesCasco"
+                              )
+                              if (!dir.exists()) dir.mkdirs()
+                              val dst = File(dir, fileName)
+                              src.copyTo(dst, overwrite = true)
+                              lastSavedDisplayPath = "${dst.absolutePath} (${src.length() / 1024} KB)"
+                          }
+
+                          tvFilePath.text = "Guardado: $lastSavedDisplayPath - Toca OIR ULTIMO para escucharlo."
+                          Toast.makeText(this, "Guardado: $fileName", Toast.LENGTH_SHORT).show()
+
+                      } catch (t: Throwable) {
+                          tvFilePath.text = "Error al guardar: ${t.message}"
+                      }
+                  }
+
+                  private fun playLastRecording() {
+                      val f = lastSavedLocalFile
+                      if (f == null || !f.exists()) {
+                          Toast.makeText(this, "Primero graba un audio para oírlo", Toast.LENGTH_SHORT).show()
+                          return
+                      }
+                      try {
+                          mediaPlayer?.release()
+                          mediaPlayer = MediaPlayer().apply {
+                              setDataSource(f.absolutePath)
+                              prepare()
+                              start()
+                          }
+                          Toast.makeText(this, "Reproduciendo: ${f.name}", Toast.LENGTH_SHORT).show()
+                      } catch (t: Throwable) {
+                          Toast.makeText(this, "Error al reproducir: ${t.message}", Toast.LENGTH_LONG).show()
+                      }
+                  }
+
+                  private fun createWavHeader(
+                      totalAudioLen: Long,
+                      totalDataLen: Long,
+                      longSampleRate: Long,
+                      channels: Int,
+                      byteRate: Long,
+                      bitsPerSample: Int
+                  ): ByteArray {
+                      val blockAlign = (channels * (bitsPerSample / 8)).toByte()
+                      val h = ByteArray(44)
+                      h[0] = 'R'.code.toByte(); h[1] = 'I'.code.toByte(); h[2] = 'F'.code.toByte(); h[3] = 'F'.code.toByte()
+                      h[4] = (totalDataLen and 0xff).toByte()
+                      h[5] = ((totalDataLen shr 8) and 0xff).toByte()
+                      h[6] = ((totalDataLen shr 16) and 0xff).toByte()
+                      h[7] = ((totalDataLen shr 24) and 0xff).toByte()
+                      h[8] = 'W'.code.toByte(); h[9] = 'A'.code.toByte(); h[10] = 'V'.code.toByte(); h[11] = 'E'.code.toByte()
+                      h[12] = 'f'.code.toByte(); h[13] = 'm'.code.toByte(); h[14] = 't'.code.toByte(); h[15] = ' '.code.toByte()
+                      h[16] = 16; h[17] = 0; h[18] = 0; h[19] = 0
+                      h[20] = 1; h[21] = 0
+                      h[22] = channels.toByte(); h[23] = 0
+                      h[24] = (longSampleRate and 0xff).toByte()
+                      h[25] = ((longSampleRate shr 8) and 0xff).toByte()
+                      h[26] = ((longSampleRate shr 16) and 0xff).toByte()
+                      h[27] = ((longSampleRate shr 24) and 0xff).toByte()
+                      h[28] = (byteRate and 0xff).toByte()
+                      h[29] = ((byteRate shr 8) and 0xff).toByte()
+                      h[30] = ((byteRate shr 16) and 0xff).toByte()
+                      h[31] = ((byteRate shr 24) and 0xff).toByte()
+                      h[32] = blockAlign; h[33] = 0
+                      h[34] = bitsPerSample.toByte(); h[35] = 0
+                      h[36] = 'd'.code.toByte(); h[37] = 'a'.code.toByte(); h[38] = 't'.code.toByte(); h[39] = 'a'.code.toByte()
+                      h[40] = (totalAudioLen and 0xff).toByte()
+                      h[41] = ((totalAudioLen shr 8) and 0xff).toByte()
+                      h[42] = ((totalAudioLen shr 16) and 0xff).toByte()
+                      h[43] = ((totalAudioLen shr 24) and 0xff).toByte()
+                      return h
+                  }
+
+                  private fun acquireWakeLock() {
+                      try {
+                          if (wakeLock == null) {
+                              val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                              wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GrabadoraCasco::LabLock")
+                          }
+                          if (wakeLock?.isHeld == false) {
+                              wakeLock?.acquire(4 * 60 * 60 * 1000L)
+                          }
+                      } catch (_: Throwable) {
+                      }
+                  }
+
+                  private fun releaseWakeLock() {
+                      try {
+                          if (wakeLock?.isHeld == true) wakeLock?.release()
+                      } catch (_: Throwable) {
+                      }
+                  }
+
+                  override fun onDestroy() {
+                      super.onDestroy()
+                      if (isRecordingFile) stopRecordingAudio()
+                      isEngineRunning = false
+                      abandonCallAudioFocus()
+                      try {
+                          stopService(Intent(this, KeepAliveAudioService::class.java))
+                      } catch (_: Throwable) {
+                      }
+                      try {
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                              audioManager.clearCommunicationDevice()
+                          }
+                          @Suppress("DEPRECATION")
+                          audioManager.isBluetoothScoOn = false
+                          @Suppress("DEPRECATION")
+                          audioManager.stopBluetoothSco()
+                          audioManager.mode = AudioManager.MODE_NORMAL
+                      } catch (_: Throwable) {
+                      }
+                      try {
+                          mediaPlayer?.release()
+                      } catch (_: Throwable) {
+                      }
+                      try {
+                          unregisterReceiver(scoReceiver)
+                      } catch (_: Throwable) {
+                      }
+                  }
+              }
+          ''')
+
+          assert os.path.exists('app/src/main/java/com/example/grabadoracasco/MainActivity.kt'), 'Error: MainActivity.kt no creado'
+          print('Proyecto Casco Lab v4 generado exitosamente!')
+
+      - name: 5. Compilar el archivo APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: 6. Subir APK listo para descargar
+        uses: actions/upload-artifact@v4
+        with:
+          name: CascoLab-v4-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
