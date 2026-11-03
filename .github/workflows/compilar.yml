@@ -1,33 +1,1352 @@
-name: Compilar APK Grabadora Casco
+name: Crear APK Grabadora Casco OBS
 
 on:
   push:
     branches: [ "main", "master" ]
-  workflow_dispatch: # Permite ejecutarlo manualmente con un botón desde la web de GitHub
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
-  build-android-apk:
+  build-apk:
     runs-on: ubuntu-latest
 
     steps:
-      - name: 1. Descargar código del repositorio
+      - name: 1. Preparar repositorio
         uses: actions/checkout@v4
 
-      - name: 2. Configurar Java JDK 17
+      - name: 2. Instalar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: 3. Configurar Gradle y caché
+      - name: 3. Instalar Gradle 8.7
         uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
 
-      - name: 4. Dar permisos de ejecución a Gradlew y compilar APK Debug
+      - name: 4. Generar proyecto Android con Mezclador OBS
         run: |
-          chmod +x ./gradlew
-          ./gradlew assembleDebug --stacktrace
+          mkdir -p app/src/main/java/com/example/grabadoracasco
+          mkdir -p app/src/main/res/layout
 
-      - name: 5. Subir APK listo para descargar
+          cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "GrabadoraCasco"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '8.3.2' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.22' apply false
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+
+          android {
+              namespace 'com.example.grabadoracasco'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.example.grabadoracasco"
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 2
+                  versionName "2.0-OBS"
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = '17'
+              }
+          }
+
+          dependencies {
+              implementation 'androidx.core:core-ktx:1.12.0'
+              implementation 'androidx.appcompat:appcompat:1.6.1'
+              implementation 'com.google.android.material:material:1.11.0'
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:tools="http://schemas.android.com/tools">
+
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+              <uses-permission android:name="android.permission.BLUETOOTH" />
+              <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-permission
+                  android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+                  android:maxSdkVersion="28" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@android:drawable/ic_btn_speak_now"
+                  android:label="Grabadora Casco OBS"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.AppCompat.NoActionBar"
+                  tools:targetApi="34">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="portrait">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.action.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+              </application>
+
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/activity_main.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="#18181B"
+              android:orientation="vertical"
+              android:padding="14dp">
+
+              <!-- Encabezado y Estado de Ruta Real del Kernel -->
+              <TextView
+                  android:id="@+id/tvStatus"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:background="#27272A"
+                  android:gravity="center"
+                  android:padding="10dp"
+                  android:text="Iniciando motor de audio..."
+                  android:textColor="#FFFFFF"
+                  android:textSize="16sp"
+                  android:textStyle="bold" />
+
+              <TextView
+                  android:id="@+id/tvKernelMic"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="4dp"
+                  android:layout_marginBottom="8dp"
+                  android:background="#1F2937"
+                  android:gravity="center"
+                  android:padding="8dp"
+                  android:text="Micrófono Real Activo: Detectando..."
+                  android:textColor="#38BDF8"
+                  android:textSize="13sp"
+                  android:textStyle="bold" />
+
+              <!-- Título del Panel Mezclador OBS -->
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:gravity="center_vertical"
+                  android:orientation="horizontal"
+                  android:layout_marginBottom="6dp">
+
+                  <TextView
+                      android:layout_width="0dp"
+                      android:layout_height="wrap_content"
+                      android:layout_weight="1"
+                      android:text="MEZCLADOR DE AUDIO (ESTILO OBS)"
+                      android:textColor="#A1A1AA"
+                      android:textSize="12sp"
+                      android:textStyle="bold" />
+
+                  <Button
+                      android:id="@+id/btnRefreshMics"
+                      android:layout_width="wrap_content"
+                      android:layout_height="36dp"
+                      android:backgroundTint="#3F3F46"
+                      android:paddingHorizontal="10dp"
+                      android:paddingVertical="0dp"
+                      android:text="🔄 Actualizar Mics"
+                      android:textColor="#FFFFFF"
+                      android:textSize="11sp" />
+              </LinearLayout>
+
+              <!-- Lista Dinámica de Canales de Micrófono con Barras OBS -->
+              <ScrollView
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_weight="1"
+                  android:background="#09090B"
+                  android:padding="8dp">
+
+                  <LinearLayout
+                      android:id="@+id/llMixerContainer"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:orientation="vertical" />
+              </ScrollView>
+
+              <!-- Control de Ganancia (Boost) y Monitoreo -->
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="8dp"
+                  android:background="#27272A"
+                  android:gravity="center_vertical"
+                  android:orientation="horizontal"
+                  android:padding="8dp">
+
+                  <TextView
+                      android:id="@+id/tvGainLabel"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:text="Ganancia: +6 dB"
+                      android:textColor="#E4E4E7"
+                      android:textSize="12sp"
+                      android:textStyle="bold" />
+
+                  <SeekBar
+                      android:id="@+id/sbGain"
+                      android:layout_width="0dp"
+                      android:layout_height="wrap_content"
+                      android:layout_weight="1"
+                      android:max="24"
+                      android:progress="6" />
+
+                  <Button
+                      android:id="@+id/btnMonitor"
+                      android:layout_width="wrap_content"
+                      android:layout_height="38dp"
+                      android:backgroundTint="#3F3F46"
+                      android:paddingHorizontal="8dp"
+                      android:paddingVertical="0dp"
+                      android:text="🎧 Escucharme: OFF"
+                      android:textColor="#FFFFFF"
+                      android:textSize="11sp" />
+              </LinearLayout>
+
+              <!-- Botón Forzar Bluetooth SCO -->
+              <Button
+                  android:id="@+id/btnForceSco"
+                  android:layout_width="match_parent"
+                  android:layout_height="58dp"
+                  android:layout_marginTop="8dp"
+                  android:backgroundTint="#1D4ED8"
+                  android:text="FORZAR MICRÓFONO BLUETOOTH (MODO LLAMADA)"
+                  android:textColor="#FFFFFF"
+                  android:textSize="14sp"
+                  android:textStyle="bold" />
+
+              <!-- Fila de Botones: Grabar y Reproducir -->
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="8dp"
+                  android:orientation="horizontal">
+
+                  <Button
+                      android:id="@+id/btnRecord"
+                      android:layout_width="0dp"
+                      android:layout_height="76dp"
+                      android:layout_weight="1.4"
+                      android:layout_marginEnd="6dp"
+                      android:backgroundTint="#15803D"
+                      android:text="🔴 GRABAR"
+                      android:textColor="#FFFFFF"
+                      android:textSize="18sp"
+                      android:textStyle="bold" />
+
+                  <Button
+                      android:id="@+id/btnPlayLast"
+                      android:layout_width="0dp"
+                      android:layout_height="76dp"
+                      android:layout_weight="1"
+                      android:backgroundTint="#4338CA"
+                      android:text="▶️ ESCUCHAR ÚLTIMO"
+                      android:textColor="#FFFFFF"
+                      android:textSize="13sp"
+                      android:textStyle="bold" />
+              </LinearLayout>
+
+              <!-- Ruta del último archivo -->
+              <TextView
+                  android:id="@+id/tvFilePath"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="6dp"
+                  android:background="#09090B"
+                  android:padding="6dp"
+                  android:text="Habla o toca tu micrófono y mira qué barra de arriba se mueve"
+                  android:textColor="#A1A1AA"
+                  android:textSize="11sp"
+                  android:typeface="monospace" />
+
+          </LinearLayout>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/example/grabadoracasco/MainActivity.kt
+          package com.example.grabadoracasco
+
+          import android.Manifest
+          import android.content.BroadcastReceiver
+          import android.content.ContentValues
+          import android.content.Context
+          import android.content.Intent
+          import android.content.IntentFilter
+          import android.content.pm.PackageManager
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.Paint
+          import android.media.AudioAttributes
+          import android.media.AudioDeviceInfo
+          import android.media.AudioFormat
+          import android.media.AudioManager
+          import android.media.AudioRecord
+          import android.media.AudioTrack
+          import android.media.MediaPlayer
+          import android.media.MediaRecorder
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.Environment
+          import android.os.Handler
+          import android.os.Looper
+          import android.os.PowerManager
+          import android.provider.MediaStore
+          import android.view.Gravity
+          import android.view.View
+          import android.view.WindowManager
+          import android.widget.Button
+          import android.widget.LinearLayout
+          import android.widget.SeekBar
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.content.ContextCompat
+          import java.io.File
+          import java.io.FileInputStream
+          import java.io.RandomAccessFile
+          import java.nio.ByteBuffer
+          import java.nio.ByteOrder
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+          import kotlin.math.log10
+          import kotlin.math.max
+          import kotlin.math.min
+          import kotlin.math.pow
+          import kotlin.math.sqrt
+
+          /**
+           * Barra gráfica personalizada estilo OBS Studio (-60 dB a 0 dB) con zonas Verde, Amarilla y Roja + Pico
+           */
+          class ObsMeterView(context: Context) : View(context) {
+              private var currentDb: Float = -60f
+              private var peakDb: Float = -60f
+              private var lastPeakTime: Long = 0L
+              private var isChannelActive: Boolean = false
+
+              private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#18181B") }
+              private val greenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#22C55E") }
+              private val yellowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#EAB308") }
+              private val redPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#EF4444") }
+              private val dimGreenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#143321") }
+              private val dimYellowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#3B2F0C") }
+              private val dimRedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#3B1515") }
+              private val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                  color = Color.WHITE
+                  strokeWidth = 5f
+              }
+              private val scalePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                  color = Color.parseColor("#71717A")
+                  textSize = 22f
+              }
+
+              fun updateLevel(db: Float, active: Boolean) {
+                  isChannelActive = active
+                  val clamped = db.coerceIn(-60f, 0f)
+                  // Suavizado visual estilo OBS
+                  currentDb = if (clamped > currentDb) clamped else max(clamped, currentDb - 2.2f)
+
+                  val now = System.currentTimeMillis()
+                  if (clamped >= peakDb || now - lastPeakTime > 1500) {
+                      peakDb = clamped
+                      lastPeakTime = now
+                  }
+                  invalidate()
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  super.onDraw(canvas)
+                  val w = width.toFloat()
+                  val h = height.toFloat()
+                  val barHeight = h * 0.62f
+
+                  canvas.drawRect(0f, 0f, w, barHeight, bgPaint)
+
+                  // Puntos de corte OBS: -60..-20 dB (Verde), -20..-9 dB (Amarillo), -9..0 dB (Rojo)
+                  val x20 = ((60f - 20f) / 60f) * w
+                  val x9 = ((60f - 9f) / 60f) * w
+
+                  // Fondo tenue de las 3 zonas
+                  canvas.drawRect(0f, 0f, x20, barHeight, dimGreenPaint)
+                  canvas.drawRect(x20, 0f, x9, barHeight, dimYellowPaint)
+                  canvas.drawRect(x9, 0f, w, barHeight, dimRedPaint)
+
+                  if (isChannelActive) {
+                      val fillX = ((currentDb + 60f) / 60f) * w
+                      if (fillX > 0f) {
+                          canvas.drawRect(0f, 0f, min(fillX, x20), barHeight, greenPaint)
+                      }
+                      if (fillX > x20) {
+                          canvas.drawRect(x20, 0f, min(fillX, x9), barHeight, yellowPaint)
+                      }
+                      if (fillX > x9) {
+                          canvas.drawRect(x9, 0f, min(fillX, w), barHeight, redPaint)
+                      }
+
+                      // Línea blanca de retención de pico (Peak Hold)
+                      val peakX = ((peakDb + 60f) / 60f) * w
+                      if (peakX > 2f) {
+                          canvas.drawLine(peakX, 0f, peakX, barHeight, peakPaint)
+                      }
+                  }
+
+                  // Escala de decibelios inferior
+                  val marks = listOf(-60, -40, -20, -9, 0)
+                  for (m in marks) {
+                      val mx = ((m + 60f) / 60f) * w
+                      val label = "${m}dB"
+                      val tx = when (m) {
+                          -60 -> 4f
+                          0 -> w - scalePaint.measureText(label) - 4f
+                          else -> mx - scalePaint.measureText(label) / 2f
+                      }
+                      canvas.drawText(label, tx, h - 4f, scalePaint)
+                  }
+              }
+          }
+
+          class MainActivity : AppCompatActivity() {
+
+              private lateinit var tvStatus: TextView
+              private lateinit var tvKernelMic: TextView
+              private lateinit var llMixerContainer: LinearLayout
+              private lateinit var btnRefreshMics: Button
+              private lateinit var tvGainLabel: TextView
+              private lateinit var sbGain: SeekBar
+              private lateinit var btnMonitor: Button
+              private lateinit var btnForceSco: Button
+              private lateinit var btnRecord: Button
+              private lateinit var btnPlayLast: Button
+              private lateinit var tvFilePath: TextView
+
+              private lateinit var audioManager: AudioManager
+              private var wakeLock: PowerManager.WakeLock? = null
+
+              // Motor de captura en vivo (AudioRecord + AudioTrack para mantener vivo el Bluetooth SCO)
+              @Volatile private var isEngineRunning = false
+              private var engineThread: Thread? = null
+              private var activeAudioRecord: AudioRecord? = null
+              private var silentCallTrack: AudioTrack? = null
+
+              @Volatile private var isScoForced = false
+              @Volatile private var isMonitoringEnabled = false
+              @Volatile private var gainDb: Int = 6
+              @Volatile private var gainMultiplier: Float = 2.0f
+
+              // Dispositivo de entrada preferido elegido por el usuario en el panel OBS
+              @Volatile private var preferredInputDevice: AudioDeviceInfo? = null
+              @Volatile private var requestInputSwitch = false
+
+              // Grabación WAV directa desde el motor OBS
+              @Volatile private var isRecordingFile = false
+              private var tempWavFile: File? = null
+              private var wavRandomAccessFile: RandomAccessFile? = null
+              private var recordedBytesCount: Long = 0L
+              private var recordingStartTime: Long = 0L
+              private var lastSavedLocalFile: File? = null
+              private var lastSavedDisplayPath: String = ""
+              private var mediaPlayer: MediaPlayer? = null
+
+              private val mainHandler = Handler(Looper.getMainLooper())
+
+              // Mapa de vistas del mezclador OBS por ID de micrófono
+              private data class MixerStripUi(
+                  val device: AudioDeviceInfo,
+                  val titleView: TextView,
+                  val badgeView: TextView,
+                  val dbTextView: TextView,
+                  val meterView: ObsMeterView,
+                  val selectButton: Button
+              )
+              private val mixerStrips = mutableMapOf<Int, MixerStripUi>()
+
+              private val scoReceiver = object : BroadcastReceiver() {
+                  override fun onReceive(context: Context?, intent: Intent?) {
+                      if (intent?.action == AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED) {
+                          val state = intent.getIntExtra(
+                              AudioManager.EXTRA_SCO_AUDIO_STATE,
+                              AudioManager.SCO_AUDIO_STATE_ERROR
+                          )
+                          if (state == AudioManager.SCO_AUDIO_STATE_CONNECTED) {
+                              tvStatus.text = "Canal Bluetooth SCO: ACTIVO (Modo Llamada HFP)"
+                              tvStatus.setBackgroundColor(Color.parseColor("#065F46"))
+                              rebuildMixerStrips()
+                          } else if (state == AudioManager.SCO_AUDIO_STATE_DISCONNECTED && isScoForced) {
+                              tvStatus.text = "Canal SCO desconectado / En espera"
+                              tvStatus.setBackgroundColor(Color.parseColor("#3F3F46"))
+                          }
+                      }
+                  }
+              }
+
+              private val permissionLauncher = registerForActivityResult(
+                  ActivityResultContracts.RequestMultiplePermissions()
+              ) { permissions ->
+                  if (permissions.entries.all { it.value }) {
+                      rebuildMixerStrips()
+                      startLiveAudioEngine()
+                  } else {
+                      Toast.makeText(
+                          this,
+                          "Acepta los permisos de Micrófono y Bluetooth para ver el panel OBS",
+                          Toast.LENGTH_LONG
+                      ).show()
+                  }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_main)
+                  window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+                  tvStatus = findViewById(R.id.tvStatus)
+                  tvKernelMic = findViewById(R.id.tvKernelMic)
+                  llMixerContainer = findViewById(R.id.llMixerContainer)
+                  btnRefreshMics = findViewById(R.id.btnRefreshMics)
+                  tvGainLabel = findViewById(R.id.tvGainLabel)
+                  sbGain = findViewById(R.id.sbGain)
+                  btnMonitor = findViewById(R.id.btnMonitor)
+                  btnForceSco = findViewById(R.id.btnForceSco)
+                  btnRecord = findViewById(R.id.btnRecord)
+                  btnPlayLast = findViewById(R.id.btnPlayLast)
+                  tvFilePath = findViewById(R.id.tvFilePath)
+
+                  audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                  updateGainMultiplier(6)
+
+                  registerReceiver(
+                      scoReceiver,
+                      IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
+                  )
+
+                  sbGain.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                      override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                          updateGainMultiplier(progress)
+                      }
+                      override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                      override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                  })
+
+                  btnRefreshMics.setOnClickListener {
+                      rebuildMixerStrips()
+                      Toast.makeText(this, "Lista de micrófonos actualizada", Toast.LENGTH_SHORT).show()
+                  }
+
+                  btnMonitor.setOnClickListener {
+                      isMonitoringEnabled = !isMonitoringEnabled
+                      if (isMonitoringEnabled) {
+                          btnMonitor.text = "🎧 Escucharme: ON"
+                          btnMonitor.setBackgroundColor(Color.parseColor("#0284C7"))
+                      } else {
+                          btnMonitor.text = "🎧 Escucharme: OFF"
+                          btnMonitor.setBackgroundColor(Color.parseColor("#3F3F46"))
+                      }
+                  }
+
+                  btnForceSco.setOnClickListener {
+                      if (!checkAndRequestPermissions()) return@setOnClickListener
+                      if (isScoForced) {
+                          disableBluetoothScoMode()
+                      } else {
+                          enableBluetoothScoMode()
+                      }
+                  }
+
+                  btnRecord.setOnClickListener {
+                      if (!checkAndRequestPermissions()) return@setOnClickListener
+                      if (isRecordingFile) {
+                          stopWavRecording()
+                      } else {
+                          startWavRecording()
+                      }
+                  }
+
+                  btnPlayLast.setOnClickListener {
+                      playLastRecording()
+                  }
+
+                  if (checkAndRequestPermissions()) {
+                      rebuildMixerStrips()
+                      startLiveAudioEngine()
+                  }
+              }
+
+              private fun updateGainMultiplier(db: Int) {
+                  gainDb = db
+                  gainMultiplier = 10.0.pow(db / 20.0).toFloat()
+                  tvGainLabel.text = "Ganancia: +$db dB"
+              }
+
+              private fun checkAndRequestPermissions(): Boolean {
+                  val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                      perms.add(Manifest.permission.BLUETOOTH_CONNECT)
+                  }
+                  if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                      perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                  }
+                  val missing = perms.filter {
+                      ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+                  }
+                  return if (missing.isNotEmpty()) {
+                      permissionLauncher.launch(missing.toTypedArray())
+                      false
+                  } else {
+                      true
+                  }
+              }
+
+              /**
+               * Construye dinámicamente las pistas del mezclador estilo OBS para cada micrófono detectado
+               */
+              private fun rebuildMixerStrips() {
+                  val inputs = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                      .filter { it.isSource }
+
+                  llMixerContainer.removeAllViews()
+                  mixerStrips.clear()
+
+                  if (inputs.isEmpty()) {
+                      val emptyTv = TextView(this).apply {
+                          text = "No se detectaron micrófonos."
+                          setTextColor(Color.WHITE)
+                          setPadding(16, 16, 16, 16)
+                      }
+                      llMixerContainer.addView(emptyTv)
+                      return
+                  }
+
+                  val density = resources.displayMetrics.density
+
+                  for (device in inputs) {
+                      val card = LinearLayout(this).apply {
+                          orientation = LinearLayout.VERTICAL
+                          setBackgroundColor(Color.parseColor("#18181B"))
+                          setPadding(
+                              (10 * density).toInt(),
+                              (8 * density).toInt(),
+                              (10 * density).toInt(),
+                              (8 * density).toInt()
+                          )
+                          val lp = LinearLayout.LayoutParams(
+                              LinearLayout.LayoutParams.MATCH_PARENT,
+                              LinearLayout.LayoutParams.WRAP_CONTENT
+                          )
+                          lp.bottomMargin = (8 * density).toInt()
+                          layoutParams = lp
+                      }
+
+                      // Fila superior: Nombre del micrófono + Estado + Botón Usar
+                      val headerRow = LinearLayout(this).apply {
+                          orientation = LinearLayout.HORIZONTAL
+                          gravity = Gravity.CENTER_VERTICAL
+                      }
+
+                      val titleTv = TextView(this).apply {
+                          text = formatDeviceLabel(device)
+                          setTextColor(Color.WHITE)
+                          textSize = 13f
+                          paint.isFakeBoldText = true
+                          layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                      }
+
+                      val badgeTv = TextView(this).apply {
+                          text = "EN ESPERA"
+                          setTextColor(Color.parseColor("#A1A1AA"))
+                          textSize = 10f
+                          setPadding(12, 4, 12, 4)
+                          setBackgroundColor(Color.parseColor("#27272A"))
+                      }
+
+                      val selectBtn = Button(this).apply {
+                          text = "USAR ESTE"
+                          textSize = 10f
+                          setTextColor(Color.WHITE)
+                          setBackgroundColor(Color.parseColor("#2563EB"))
+                          val btnLp = LinearLayout.LayoutParams(
+                              LinearLayout.LayoutParams.WRAP_CONTENT,
+                              (32 * density).toInt()
+                          )
+                          btnLp.marginStart = (6 * density).toInt()
+                          layoutParams = btnLp
+                          setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
+                          setOnClickListener {
+                              selectMicrophoneFromMixer(device)
+                          }
+                      }
+
+                      headerRow.addView(titleTv)
+                      headerRow.addView(badgeTv)
+                      headerRow.addView(selectBtn)
+
+                      // Fila inferior: Barra OBS + Lectura digital en dB
+                      val meterRow = LinearLayout(this).apply {
+                          orientation = LinearLayout.HORIZONTAL
+                          gravity = Gravity.CENTER_VERTICAL
+                          val lp = LinearLayout.LayoutParams(
+                              LinearLayout.LayoutParams.MATCH_PARENT,
+                              LinearLayout.LayoutParams.WRAP_CONTENT
+                          )
+                          lp.topMargin = (6 * density).toInt()
+                          layoutParams = lp
+                      }
+
+                      val meterView = ObsMeterView(this).apply {
+                          layoutParams = LinearLayout.LayoutParams(
+                              0,
+                              (34 * density).toInt(),
+                              1f
+                          )
+                      }
+
+                      val dbTv = TextView(this).apply {
+                          text = "-60.0 dB"
+                          setTextColor(Color.parseColor("#D4D4D8"))
+                          textSize = 12f
+                          gravity = Gravity.END
+                          val lp = LinearLayout.LayoutParams(
+                              (68 * density).toInt(),
+                              LinearLayout.LayoutParams.WRAP_CONTENT
+                          )
+                          lp.marginStart = (6 * density).toInt()
+                          layoutParams = lp
+                      }
+
+                      meterRow.addView(meterView)
+                      meterRow.addView(dbTv)
+
+                      card.addView(headerRow)
+                      card.addView(meterRow)
+                      llMixerContainer.addView(card)
+
+                      mixerStrips[device.id] = MixerStripUi(
+                          device = device,
+                          titleView = titleTv,
+                          badgeView = badgeTv,
+                          dbTextView = dbTv,
+                          meterView = meterView,
+                          selectButton = selectBtn
+                      )
+                  }
+              }
+
+              private fun selectMicrophoneFromMixer(device: AudioDeviceInfo) {
+                  preferredInputDevice = device
+                  if (device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                      device.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                  ) {
+                      enableBluetoothScoMode(targetInputDevice = device)
+                  } else {
+                      requestInputSwitch = true
+                      Toast.makeText(
+                          this,
+                          "Cambiando a: ${formatDeviceLabel(device)}",
+                          Toast.LENGTH_SHORT
+                      ).show()
+                  }
+              }
+
+              private fun formatDeviceLabel(device: AudioDeviceInfo): String {
+                  val productName = device.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Dispositivo"
+                  val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      device.address.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+                  } else ""
+
+                  return when (device.type) {
+                      AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "🎧 Bluetooth SCO (HFP): $productName [ID:${device.id}]"
+                      AudioDeviceInfo.TYPE_BLE_HEADSET -> "🎧 Bluetooth LE Audio: $productName [ID:${device.id}]"
+                      AudioDeviceInfo.TYPE_BUILTIN_MIC -> "📱 Micrófono Teléfono$address [ID:${device.id}]"
+                      AudioDeviceInfo.TYPE_WIRED_HEADSET -> "🔌 Micrófono Cable: $productName [ID:${device.id}]"
+                      AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> "🔌 Micrófono USB: $productName [ID:${device.id}]"
+                      else -> "🎙️ Micrófono ($productName) [ID:${device.id}]"
+                  }
+              }
+
+              /**
+               * Fuerza la apertura bidireccional del canal de llamada HFP/SCO con los audífonos/intercomunicador
+               */
+              private fun enableBluetoothScoMode(targetInputDevice: AudioDeviceInfo? = null) {
+                  try {
+                      isScoForced = true
+                      tvStatus.text = "Abriendo canal de llamada Bluetooth SCO..."
+                      tvStatus.setBackgroundColor(Color.parseColor("#B45309"))
+                      btnForceSco.text = "DESACTIVAR MODO LLAMADA BLUETOOTH (VOLVER A MÚSICA)"
+                      btnForceSco.setBackgroundColor(Color.parseColor("#475569"))
+
+                      // 1. Poner el AudioManager en modo comunicación
+                      audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+
+                      // 2. En Android 12/13/14+, seleccionar el dispositivo de SALIDA de comunicación (isSink)
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          val commSink = audioManager.availableCommunicationDevices.firstOrNull {
+                              it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                                  it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                          }
+                          if (commSink != null) {
+                              audioManager.setCommunicationDevice(commSink)
+                          }
+                      }
+
+                      // 3. Iniciar también BluetoothSco para forzar apertura del socket HFP en cualquier fabricante
+                      @Suppress("DEPRECATION")
+                      audioManager.startBluetoothSco()
+                      @Suppress("DEPRECATION")
+                      audioManager.isBluetoothScoOn = true
+
+                      // 4. Buscar el micrófono de ENTRADA (isSource) Bluetooth para pasarlo al AudioRecord
+                      mainHandler.postDelayed({
+                          rebuildMixerStrips()
+                          val btInput = targetInputDevice ?: audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                              .firstOrNull {
+                                  it.isSource && (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                                      it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+                              }
+
+                          if (btInput != null) {
+                              preferredInputDevice = btInput
+                              requestInputSwitch = true
+                              tvStatus.text = "Bluetooth SCO Forzado -> ${btInput.productName}"
+                              tvStatus.setBackgroundColor(Color.parseColor("#065F46"))
+                          } else {
+                              tvStatus.text = "SCO solicitado (No se detectó mic Bluetooth en la lista aún)"
+                              tvStatus.setBackgroundColor(Color.parseColor("#9A3412"))
+                          }
+                      }, 800)
+
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "Error al forzar SCO: ${e.message}", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun disableBluetoothScoMode() {
+                  isScoForced = false
+                  preferredInputDevice = null
+                  requestInputSwitch = true
+
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          audioManager.clearCommunicationDevice()
+                      }
+                      @Suppress("DEPRECATION")
+                      audioManager.isBluetoothScoOn = false
+                      @Suppress("DEPRECATION")
+                      audioManager.stopBluetoothSco()
+                  } catch (_: Exception) {
+                  } finally {
+                      audioManager.mode = AudioManager.MODE_NORMAL
+                  }
+
+                  tvStatus.text = "Modo Normal (Micrófono del teléfono / Música A2DP)"
+                  tvStatus.setBackgroundColor(Color.parseColor("#27272A"))
+                  btnForceSco.text = "FORZAR MICRÓFONO BLUETOOTH (MODO LLAMADA)"
+                  btnForceSco.setBackgroundColor(Color.parseColor("#1D4ED8"))
+
+                  mainHandler.postDelayed({ rebuildMixerStrips() }, 500)
+              }
+
+              /**
+               * Motor de audio continuo en segundo plano:
+               * 1. Mantiene una pista de llamada silenciosa (o monitoreo) para que los audífonos BT no apaguen su mic.
+               * 2. Lee muestras PCM de 16 bits, calcula dB reales para el panel OBS y graba el archivo WAV.
+               */
+              private fun startLiveAudioEngine() {
+                  if (isEngineRunning) return
+                  isEngineRunning = true
+
+                  engineThread = Thread {
+                      val sampleRate = 16000
+                      val minBufSize = AudioRecord.getMinBufferSize(
+                          sampleRate,
+                          AudioFormat.CHANNEL_IN_MONO,
+                          AudioFormat.ENCODING_PCM_16BIT
+                      ).coerceAtLeast(2048)
+
+                      // Pista de salida de voz (obligatoria para que muchos audífonos BT abran el canal HFP)
+                      val outBufSize = AudioTrack.getMinBufferSize(
+                          sampleRate,
+                          AudioFormat.CHANNEL_OUT_MONO,
+                          AudioFormat.ENCODING_PCM_16BIT
+                      ).coerceAtLeast(2048)
+
+                      try {
+                          silentCallTrack = AudioTrack.Builder()
+                              .setAudioAttributes(
+                                  AudioAttributes.Builder()
+                                      .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                                      .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                      .build()
+                              )
+                              .setAudioFormat(
+                                  AudioFormat.Builder()
+                                      .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                      .setSampleRate(sampleRate)
+                                      .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                      .build()
+                              )
+                              .setBufferSizeInBytes(outBufSize)
+                              .setTransferMode(AudioTrack.MODE_STREAM)
+                              .build()
+                          silentCallTrack?.play()
+                      } catch (_: Exception) {
+                      }
+
+                      var recorder = createAndStartAudioRecord(sampleRate, minBufSize)
+                      activeAudioRecord = recorder
+
+                      val pcmBuffer = ShortArray(512)
+                      val silenceBuffer = ShortArray(512)
+                      val byteBuffer = ByteBuffer.allocate(pcmBuffer.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+
+                      while (isEngineRunning) {
+                          if (requestInputSwitch || recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+                              requestInputSwitch = false
+                              try {
+                                  recorder?.stop()
+                                  recorder?.release()
+                              } catch (_: Exception) {
+                              }
+                              recorder = createAndStartAudioRecord(sampleRate, minBufSize)
+                              activeAudioRecord = recorder
+                          }
+
+                          val readCount = recorder?.read(pcmBuffer, 0, pcmBuffer.size) ?: -1
+                          if (readCount > 0) {
+                              var sumSquares = 0.0
+                              val mult = gainMultiplier
+
+                              byteBuffer.clear()
+                              for (i in 0 until readCount) {
+                                  val boosted = (pcmBuffer[i] * mult).toInt().coerceIn(-32768, 32767).toShort()
+                                  pcmBuffer[i] = boosted
+                                  val sampleDouble = boosted.toDouble()
+                                  sumSquares += sampleDouble * sampleDouble
+                                  byteBuffer.putShort(boosted)
+                              }
+
+                              // Enviar audio de retorno (si Escucharme está en ON) o silencio (para mantener despierto el mic BT)
+                              try {
+                                  if (isMonitoringEnabled) {
+                                      silentCallTrack?.write(pcmBuffer, 0, readCount)
+                                  } else if (isScoForced) {
+                                      silentCallTrack?.write(silenceBuffer, 0, readCount)
+                                  }
+                              } catch (_: Exception) {
+                              }
+
+                              // Si estamos grabando, escribir los mismos bytes que mueven la barra OBS al archivo WAV
+                              if (isRecordingFile) {
+                                  try {
+                                      wavRandomAccessFile?.write(byteBuffer.array(), 0, readCount * 2)
+                                      recordedBytesCount += readCount * 2
+                                  } catch (_: Exception) {
+                                  }
+                              }
+
+                              val rms = sqrt(sumSquares / readCount)
+                              val db = if (rms > 1.0) {
+                                  (20.0 * log10(rms / 32768.0)).toFloat().coerceIn(-60f, 0f)
+                              } else {
+                                  -60f
+                              }
+
+                              // Preguntar al Kernel de Android qué micrófono físico envió realmente estas muestras
+                              val routedDev = recorder?.routedDevice
+
+                              mainHandler.post {
+                                  updateObsMetersUi(routedDev, db)
+                              }
+                          } else {
+                              Thread.sleep(20)
+                          }
+                      }
+
+                      try {
+                          recorder?.stop()
+                          recorder?.release()
+                      } catch (_: Exception) {
+                      }
+                      try {
+                          silentCallTrack?.stop()
+                          silentCallTrack?.release()
+                      } catch (_: Exception) {
+                      }
+                  }.apply {
+                      priority = Thread.MAX_PRIORITY
+                      start()
+                  }
+              }
+
+              private fun createAndStartAudioRecord(sampleRate: Int, minBufSize: Int): AudioRecord? {
+                  return try {
+                      val audioSource = if (isScoForced) {
+                          MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                      } else {
+                          MediaRecorder.AudioSource.MIC
+                      }
+
+                      val rec = AudioRecord(
+                          audioSource,
+                          sampleRate,
+                          AudioFormat.CHANNEL_IN_MONO,
+                          AudioFormat.ENCODING_PCM_16BIT,
+                          minBufSize * 2
+                      )
+
+                      val pref = preferredInputDevice
+                      if (pref != null) {
+                          rec.setPreferredDevice(pref)
+                      }
+
+                      rec.startRecording()
+
+                      // Reforzar el dispositivo preferido después de iniciar por compatibilidad con Android 13
+                      if (pref != null) {
+                          rec.setPreferredDevice(pref)
+                      }
+                      rec
+                  } catch (_: SecurityException) {
+                      null
+                  } catch (_: Exception) {
+                      null
+                  }
+              }
+
+              /**
+               * Actualiza las barras estilo OBS Studio iluminando únicamente el micrófono que está enviando audio real
+               */
+              private fun updateObsMetersUi(routedDevice: AudioDeviceInfo?, db: Float) {
+                  val routedId = routedDevice?.id ?: -1
+
+                  if (routedDevice != null) {
+                      val isBt = routedDevice.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                          routedDevice.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                      tvKernelMic.text = "Micrófono Real en Uso: ${formatDeviceLabel(routedDevice)}"
+                      tvKernelMic.setTextColor(
+                          if (isBt) Color.parseColor("#4ADE80") else Color.parseColor("#38BDF8")
+                      )
+                  }
+
+                  // Si apareció un micrófono nuevo (ej: Bluetooth recién conectado), reconstruir el panel
+                  if (routedId != -1 && !mixerStrips.containsKey(routedId)) {
+                      rebuildMixerStrips()
+                  }
+
+                  for ((id, strip) in mixerStrips) {
+                      if (id == routedId) {
+                          strip.meterView.updateLevel(db, true)
+                          strip.dbTextView.text = String.format(Locale.US, "%.1f dB", db)
+                          strip.dbTextView.setTextColor(Color.WHITE)
+                          strip.badgeView.text = "🟢 CAPTURANDO"
+                          strip.badgeView.setTextColor(Color.parseColor("#4ADE80"))
+                      } else {
+                          strip.meterView.updateLevel(-60f, false)
+                          strip.dbTextView.text = "-60.0 dB"
+                          strip.dbTextView.setTextColor(Color.parseColor("#71717A"))
+                          strip.badgeView.text = "EN ESPERA"
+                          strip.badgeView.setTextColor(Color.parseColor("#A1A1AA"))
+                      }
+                  }
+
+                  if (isRecordingFile) {
+                      val elapsedSec = (System.currentTimeMillis() - recordingStartTime) / 1000
+                      val kb = recordedBytesCount / 1024
+                      btnRecord.text = String.format(
+                          Locale.US,
+                          "⏹ DETENER (%02d:%02d | %d KB)",
+                          elapsedSec / 60,
+                          elapsedSec % 60,
+                          kb
+                      )
+                  }
+              }
+
+              /**
+               * Inicia la grabación del flujo directo del mezclador en un archivo .WAV
+               */
+              private fun startWavRecording() {
+                  try {
+                      acquireWakeLock()
+                      val tempFile = File(cacheDir, "captura_temp.wav")
+                      if (tempFile.exists()) tempFile.delete()
+
+                      val raf = RandomAccessFile(tempFile, "rw")
+                      // Escribir encabezado WAV provisional de 44 bytes
+                      raf.write(ByteArray(44))
+
+                      tempWavFile = tempFile
+                      wavRandomAccessFile = raf
+                      recordedBytesCount = 0L
+                      recordingStartTime = System.currentTimeMillis()
+                      isRecordingFile = true
+
+                      btnRecord.setBackgroundColor(Color.parseColor("#DC2626"))
+                      tvFilePath.text = "Grabando en directo lo que ves en la barra activa..."
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "Error al crear archivo: ${e.message}", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              /**
+               * Cierra el archivo WAV con su encabezado exacto y lo guarda en Music/GrabacionesCasco
+               */
+              private fun stopWavRecording() {
+                  isRecordingFile = false
+                  releaseWakeLock()
+
+                  btnRecord.text = "🔴 GRABAR"
+                  btnRecord.setBackgroundColor(Color.parseColor("#15803D"))
+
+                  try {
+                      val raf = wavRandomAccessFile
+                      val totalAudioLen = recordedBytesCount
+                      val totalDataLen = totalAudioLen + 36
+                      val sampleRate = 16000L
+                      val channels = 1
+                      val byteRate = sampleRate * channels * 2
+
+                      if (raf != null) {
+                          raf.seek(0)
+                          raf.write(
+                              createWavHeader(
+                                  totalAudioLen,
+                                  totalDataLen,
+                                  sampleRate,
+                                  channels,
+                                  byteRate
+                              )
+                          )
+                          raf.close()
+                      }
+                      wavRandomAccessFile = null
+
+                      val sourceFile = tempWavFile
+                      if (sourceFile == null || !sourceFile.exists() || totalAudioLen == 0L) {
+                          Toast.makeText(this, "No se grabaron datos de audio", Toast.LENGTH_SHORT).show()
+                          return
+                      }
+
+                      val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                      val fileName = "Casco_$timestamp.wav"
+
+                      // Guardar copia local para reproducción inmediata con el botón Escuchar Último
+                      val localPlayable = File(externalCacheDir ?: cacheDir, "ultimo_audio.wav")
+                      sourceFile.copyTo(localPlayable, overwrite = true)
+                      lastSavedLocalFile = localPlayable
+
+                      // Exportar a la carpeta pública Music/GrabacionesCasco
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          val relPath = "${Environment.DIRECTORY_MUSIC}/GrabacionesCasco"
+                          val values = ContentValues().apply {
+                              put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                              put(MediaStore.Audio.Media.MIME_TYPE, "audio/x-wav")
+                              put(MediaStore.Audio.Media.RELATIVE_PATH, relPath)
+                              put(MediaStore.Audio.Media.DATE_ADDED, System.currentTimeMillis() / 1000)
+                          }
+                          val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                          if (uri != null) {
+                              contentResolver.openOutputStream(uri)?.use { outStream ->
+                                  FileInputStream(sourceFile).use { inStream ->
+                                      inStream.copyTo(outStream)
+                                  }
+                              }
+                          }
+                          lastSavedDisplayPath = "$relPath/$fileName (${totalAudioLen / 1024} KB)"
+                      } else {
+                          val musicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+                          val dir = File(musicDir, "GrabacionesCasco")
+                          if (!dir.exists()) dir.mkdirs()
+                          val outFile = File(dir, fileName)
+                          sourceFile.copyTo(outFile, overwrite = true)
+                          lastSavedDisplayPath = "${outFile.absolutePath} (${totalAudioLen / 1024} KB)"
+                      }
+
+                      tvFilePath.text = "Guardado: $lastSavedDisplayPath"
+                      Toast.makeText(
+                          this,
+                          "Audio guardado correctamente. Toca '▶️ ESCUCHAR ÚLTIMO' para oírlo.",
+                          Toast.LENGTH_LONG
+                      ).show()
+
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "Error al guardar WAV: ${e.message}", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun playLastRecording() {
+                  val file = lastSavedLocalFile
+                  if (file == null || !file.exists()) {
+                      Toast.makeText(this, "Primero graba un audio para escucharlo", Toast.LENGTH_SHORT).show()
+                      return
+                  }
+
+                  try {
+                      mediaPlayer?.release()
+                      mediaPlayer = MediaPlayer().apply {
+                          setDataSource(file.absolutePath)
+                          prepare()
+                          start()
+                      }
+                      Toast.makeText(this, "Reproduciendo última grabación...", Toast.LENGTH_SHORT).show()
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "Error al reproducir: ${e.message}", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun createWavHeader(
+                  totalAudioLen: Long,
+                  totalDataLen: Long,
+                  longSampleRate: Long,
+                  channels: Int,
+                  byteRate: Long
+              ): ByteArray {
+                  val header = ByteArray(44)
+                  header[0] = 'R'.code.toByte()
+                  header[1] = 'I'.code.toByte()
+                  header[2] = 'F'.code.toByte()
+                  header[3] = 'F'.code.toByte()
+                  header[4] = (totalDataLen and 0xff).toByte()
+                  header[5] = ((totalDataLen shr 8) and 0xff).toByte()
+                  header[6] = ((totalDataLen shr 16) and 0xff).toByte()
+                  header[7] = ((totalDataLen shr 24) and 0xff).toByte()
+                  header[8] = 'W'.code.toByte()
+                  header[9] = 'A'.code.toByte()
+                  header[10] = 'V'.code.toByte()
+                  header[11] = 'E'.code.toByte()
+                  header[12] = 'f'.code.toByte()
+                  header[13] = 'm'.code.toByte()
+                  header[14] = 't'.code.toByte()
+                  header[15] = ' '.code.toByte()
+                  header[16] = 16
+                  header[17] = 0
+                  header[18] = 0
+                  header[19] = 0
+                  header[20] = 1
+                  header[21] = 0
+                  header[22] = channels.toByte()
+                  header[23] = 0
+                  header[24] = (longSampleRate and 0xff).toByte()
+                  header[25] = ((longSampleRate shr 8) and 0xff).toByte()
+                  header[26] = ((longSampleRate shr 16) and 0xff).toByte()
+                  header[27] = ((longSampleRate shr 24) and 0xff).toByte()
+                  header[28] = (byteRate and 0xff).toByte()
+                  header[29] = ((byteRate shr 8) and 0xff).toByte()
+                  header[30] = ((byteRate shr 16) and 0xff).toByte()
+                  header[31] = ((byteRate shr 24) and 0xff).toByte()
+                  header[32] = (channels * 2).toByte()
+                  header[33] = 0
+                  header[34] = 16
+                  header[35] = 0
+                  header[36] = 'd'.code.toByte()
+                  header[37] = 'a'.code.toByte()
+                  header[38] = 't'.code.toByte()
+                  header[39] = 'a'.code.toByte()
+                  header[40] = (totalAudioLen and 0xff).toByte()
+                  header[41] = ((totalAudioLen shr 8) and 0xff).toByte()
+                  header[42] = ((totalAudioLen shr 16) and 0xff).toByte()
+                  header[43] = ((totalAudioLen shr 24) and 0xff).toByte()
+                  return header
+              }
+
+              private fun acquireWakeLock() {
+                  if (wakeLock == null) {
+                      val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                      wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GrabadoraCasco::ObsLock")
+                  }
+                  if (wakeLock?.isHeld == false) {
+                      wakeLock?.acquire(4 * 60 * 60 * 1000L)
+                  }
+              }
+
+              private fun releaseWakeLock() {
+                  try {
+                      if (wakeLock?.isHeld == true) wakeLock?.release()
+                  } catch (_: Exception) {
+                  }
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  if (isRecordingFile) {
+                      stopWavRecording()
+                  }
+                  isEngineRunning = false
+                  disableBluetoothScoMode()
+                  try {
+                      mediaPlayer?.release()
+                  } catch (_: Exception) {
+                  }
+                  try {
+                      unregisterReceiver(scoReceiver)
+                  } catch (_: Exception) {
+                  }
+              }
+          }
+          EOF
+
+      - name: 5. Compilar el archivo APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: 6. Subir APK listo para descargar
         uses: actions/upload-artifact@v4
         with:
           name: GrabadoraCasco-APK
