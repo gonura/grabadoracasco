@@ -1,6 +1,4 @@
-### Código para pegar en `.github/workflows/compilar.yml` desde tu celular:
 
-```yaml
 name: Crear APK Casco Lab v3 HyperOS
 
 on:
