@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Grabadora Casco</string>
+    <string name="tab_record">Grabar</string>
+    <string name="tab_library">Grabaciones</string>
+    <string name="tab_studio">Estudio</string>
+    <string name="permission_banner">Necesitamos permisos de micrófono y Bluetooth para grabar desde tu intercomunicador.</string>
+    <string name="empty_library">Aún no hay grabaciones en Music/GrabacionesCasco</string>
+    <string name="share_app_text">Prueba Grabadora Casco: graba audio limpio desde tu intercomunicador Bluetooth de moto con supresión de ruido RNNoise. Descarga la última versión aquí: https://github.com/gonura/grabadoracasco/releases/latest</string>
+</resources>
