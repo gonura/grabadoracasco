@@ -435,21 +435,7 @@ class MainActivity : AppCompatActivity() {
             }
             st.tvStudioSyncResult.text = "Probando conexión..."
             lifecycleScope.launch {
-                val p1 = if (saved.primaryUrl.isNotBlank()) CloudSyncManager.pingServer(saved.primaryUrl, saved.apiKey, 2000) else null
-                val msg = when {
-                    p1?.ok == true -> "Red de casa OK · ${p1.hostName} (${p1.latencyMs} ms · ${p1.freeSpaceText})"
-                    saved.fallbackUrl.isNotBlank() -> {
-                        val p2 = CloudSyncManager.pingServer(saved.fallbackUrl, saved.apiKey, 3000)
-                        if (p2.ok) {
-                            "Tailscale OK · ${p2.hostName} (${p2.latencyMs} ms · ${p2.freeSpaceText})"
-                        } else if (!CloudSyncManager.isVpnActive(this@MainActivity)) {
-                            "No estás en la red de tu casa. Activa Tailscale para conectar con tu PC."
-                        } else {
-                            "Sin conexión: ${p2.error}"
-                        }
-                    }
-                    else -> "Sin conexión a ${saved.primaryUrl}: ${p1?.error ?: "revisa red"}"
-                }
+                val msg = CloudSyncManager.testConnection(this@MainActivity, saved)
                 st.tvStudioSyncResult.text = msg
                 Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
             }
@@ -480,17 +466,7 @@ class MainActivity : AppCompatActivity() {
         val cfg = syncPrefs.loadConfig()
         if (!cfg.hasServerConfigured || !cfg.autoSyncOnWifi) return
         if (cfg.wifiOnly && !CloudSyncManager.isOnWifiOrUnmetered(this)) return
-        lifecycleScope.launch {
-            val res = CloudSyncManager.syncAudioLibrary(this@MainActivity, forceManual = false)
-            binding.tabLibrary.tvSyncStatusLine.text = res.message
-            binding.tabStudio.tvStudioSyncResult.text = res.message
-            if (res.uploadedCount > 0) {
-                Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_SHORT).show()
-                refreshLibrary()
-            } else if (res.needsTailscale) {
-                Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_LONG).show()
-            }
-        }
+        AutoSyncWorker.enqueueImmediate(this, forceManual = false)
     }
 
     private fun triggerManualSync() {
@@ -500,13 +476,17 @@ class MainActivity : AppCompatActivity() {
             binding.bottomNav.selectedItemId = R.id.nav_studio
             return
         }
-        lifecycleScope.launch {
-            val res = CloudSyncManager.syncAudioLibrary(this@MainActivity, forceManual = true)
-            binding.tabStudio.tvStudioSyncResult.text = res.message
-            binding.tabLibrary.tvSyncStatusLine.text = res.message
-            Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_LONG).show()
-            refreshLibrary()
+        if (cfg.wifiOnly && !CloudSyncManager.isOnWifiOrUnmetered(this)) {
+            val msg = "Esperando conexión Wi-Fi para sincronizar"
+            binding.tabStudio.tvStudioSyncResult.text = msg
+            binding.tabLibrary.tvSyncStatusLine.text = msg
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            return
         }
+        binding.tabStudio.tvStudioSyncResult.text = "Sincronizando en segundo plano..."
+        binding.tabLibrary.tvSyncStatusLine.text = "Sincronizando en segundo plano..."
+        AutoSyncWorker.enqueueImmediate(this, forceManual = true)
+        Toast.makeText(this, "Sincronización iniciada en segundo plano", Toast.LENGTH_SHORT).show()
     }
 
     private fun observeCloudSync() {
@@ -528,6 +508,7 @@ class MainActivity : AppCompatActivity() {
                         val summary = syncPrefs.getLastSyncSummary()
                         lib.tvSyncStatusLine.text = summary
                         binding.tabStudio.tvStudioSyncResult.text = summary
+                        refreshLibrary()
                     }
                 }
             }
