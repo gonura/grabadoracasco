@@ -46,6 +46,10 @@ import com.gonura.grabadoracasco.databinding.ItemRecordingBinding
 import com.gonura.grabadoracasco.service.AudioRecorderService
 import com.gonura.grabadoracasco.service.RecorderServiceState
 import com.gonura.grabadoracasco.service.RecordingPhase
+import com.gonura.grabadoracasco.sync.AutoSyncWorker
+import com.gonura.grabadoracasco.sync.CloudSyncConfig
+import com.gonura.grabadoracasco.sync.CloudSyncManager
+import com.gonura.grabadoracasco.sync.CloudSyncPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bookmarkStore: BookmarkStore
     private lateinit var libraryRepo: RecordingLibraryRepository
     private lateinit var playerController: AudioPlaybackController
+    private lateinit var syncPrefs: CloudSyncPreferences
     private lateinit var libraryAdapter: RecordingsAdapter
 
     private var recorderService: AudioRecorderService? = null
@@ -66,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     private var isSyncingStudioUi = false
     private var lastDevicesSignature = ""
     private var cachedRecordings: List<AudioRecordingItem> = emptyList()
+    private var syncedFilesCache: Set<String> = emptySet()
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -103,12 +109,16 @@ class MainActivity : AppCompatActivity() {
         bookmarkStore = BookmarkStore(this)
         libraryRepo = RecordingLibraryRepository(this, bookmarkStore)
         playerController = AudioPlaybackController(this)
+        syncPrefs = CloudSyncPreferences(this)
 
         setupNavigation()
         setupRecordTabListeners()
         setupLibraryTab()
         setupStudioTabListeners()
+        setupCloudSyncUi()
         observePlayback()
+        observeCloudSync()
+        AutoSyncWorker.schedulePeriodic(this)
 
         binding.btnShareApp.setOnClickListener { shareAppLink() }
         binding.btnGrantPermissions.setOnClickListener { requestMissingPermissions() }
@@ -253,6 +263,7 @@ class MainActivity : AppCompatActivity() {
         lib.recyclerRecordings.adapter = libraryAdapter
 
         lib.btnRefreshLibrary.setOnClickListener { refreshLibrary() }
+        lib.btnSyncLibraryNow.setOnClickListener { triggerManualSync() }
         lib.btnPlayerPlayPause.setOnClickListener { playerController.togglePlayPause() }
         lib.btnPlayerRew.setOnClickListener { playerController.seekBy(-10_000) }
         lib.btnPlayerFwd.setOnClickListener { playerController.seekBy(10_000) }
@@ -390,6 +401,107 @@ class MainActivity : AppCompatActivity() {
                 launch {
                     svc.libraryChanged.collect {
                         refreshLibrary()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun setupCloudSyncUi() {
+        val st = binding.tabStudio
+        val cfg = syncPrefs.loadConfig()
+        st.etSyncPrimaryUrl.setText(cfg.primaryUrl)
+        st.etSyncFallbackUrl.setText(cfg.fallbackUrl)
+        st.etSyncApiKey.setText(cfg.apiKey)
+        st.switchAutoSyncWifi.isChecked = cfg.autoSyncOnWifi
+        st.switchSyncWifiOnly.isChecked = cfg.wifiOnly
+        st.switchDeleteAfterSync.isChecked = cfg.deleteAfterSync
+        st.tvStudioSyncResult.text = syncPrefs.getLastSyncSummary()
+        binding.tabLibrary.tvSyncStatusLine.text = syncPrefs.getLastSyncSummary()
+
+        val saveSyncSwitches = {
+            saveSyncConfigFromUi()
+        }
+        st.switchAutoSyncWifi.setOnCheckedChangeListener { _, _ -> saveSyncSwitches() }
+        st.switchSyncWifiOnly.setOnCheckedChangeListener { _, _ -> saveSyncSwitches() }
+        st.switchDeleteAfterSync.setOnCheckedChangeListener { _, _ -> saveSyncSwitches() }
+
+        st.btnTestSyncServer.setOnClickListener {
+            val saved = saveSyncConfigFromUi()
+            if (!saved.hasServerConfigured) {
+                Toast.makeText(this, "Ingresa la IP o URL de tu servidor", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            st.tvStudioSyncResult.text = "Probando conexión..."
+            lifecycleScope.launch {
+                val target = saved.primaryUrl.ifBlank { saved.fallbackUrl }
+                val res = CloudSyncManager.pingServer(target, saved.apiKey)
+                val msg = if (res.ok) {
+                    "Conectado a ${res.hostName} (${res.latencyMs} ms · ${res.freeSpaceText})"
+                } else {
+                    "Sin conexión a $target: ${res.error}"
+                }
+                st.tvStudioSyncResult.text = msg
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+
+        st.btnStudioSyncNow.setOnClickListener {
+            saveSyncConfigFromUi()
+            triggerManualSync()
+        }
+    }
+
+    private fun saveSyncConfigFromUi(): CloudSyncConfig {
+        val st = binding.tabStudio
+        val cfg = CloudSyncConfig(
+            primaryUrl = st.etSyncPrimaryUrl.text?.toString().orEmpty(),
+            fallbackUrl = st.etSyncFallbackUrl.text?.toString().orEmpty(),
+            apiKey = st.etSyncApiKey.text?.toString().orEmpty(),
+            autoSyncOnWifi = st.switchAutoSyncWifi.isChecked,
+            wifiOnly = st.switchSyncWifiOnly.isChecked,
+            deleteAfterSync = st.switchDeleteAfterSync.isChecked
+        )
+        syncPrefs.saveConfig(cfg)
+        AutoSyncWorker.schedulePeriodic(this)
+        return syncPrefs.loadConfig()
+    }
+
+    private fun triggerManualSync() {
+        val cfg = syncPrefs.loadConfig()
+        if (!cfg.hasServerConfigured) {
+            Toast.makeText(this, "Configura tu servidor en la pestaña Estudio", Toast.LENGTH_LONG).show()
+            binding.bottomNav.selectedItemId = R.id.nav_studio
+            return
+        }
+        lifecycleScope.launch {
+            val res = CloudSyncManager.syncAudioLibrary(this@MainActivity, forceManual = true)
+            binding.tabStudio.tvStudioSyncResult.text = res.message
+            binding.tabLibrary.tvSyncStatusLine.text = res.message
+            Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_LONG).show()
+            refreshLibrary()
+        }
+    }
+
+    private fun observeCloudSync() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                CloudSyncManager.progress.collect { p ->
+                    val lib = binding.tabLibrary
+                    if (p.isSyncing) {
+                        lib.progressSync.visibility = View.VISIBLE
+                        lib.progressSync.isIndeterminate = p.totalPending == 0
+                        lib.progressSync.progress = p.filePercent
+                        lib.tvSyncStatusLine.text = p.statusLine
+                        lib.btnSyncLibraryNow.isEnabled = false
+                        binding.tabStudio.btnStudioSyncNow.isEnabled = false
+                    } else {
+                        lib.progressSync.visibility = View.GONE
+                        lib.btnSyncLibraryNow.isEnabled = true
+                        binding.tabStudio.btnStudioSyncNow.isEnabled = true
+                        val summary = syncPrefs.getLastSyncSummary()
+                        lib.tvSyncStatusLine.text = summary
+                        binding.tabStudio.tvStudioSyncResult.text = summary
                     }
                 }
             }
@@ -682,7 +794,8 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) { libraryRepo.loadRecordings() }
             cachedRecordings = loaded
-            libraryAdapter.submit(loaded, playerController.state.value.activeItem?.uri)
+            syncedFilesCache = syncPrefs.getSyncedFiles()
+            libraryAdapter.submit(loaded, playerController.state.value.activeItem?.uri, syncedFilesCache)
 
             val lib = binding.tabLibrary
             lib.tvLibraryCount.text = "${loaded.size} ${if (loaded.size == 1) "grabación" else "grabaciones"}"
@@ -705,7 +818,7 @@ class MainActivity : AppCompatActivity() {
         val lib = binding.tabLibrary
         val active = pb.activeItem
 
-        libraryAdapter.submit(cachedRecordings, active?.uri)
+        libraryAdapter.submit(cachedRecordings, active?.uri, syncedFilesCache)
 
         val playIcon = if (pb.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
         binding.tabRecord.btnLastPlay.setImageResource(
@@ -877,11 +990,13 @@ class MainActivity : AppCompatActivity() {
 
         private var items: List<AudioRecordingItem> = emptyList()
         private var playingUri: android.net.Uri? = null
+        private var syncedNames: Set<String> = emptySet()
         private val dateFormat = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
 
-        fun submit(newItems: List<AudioRecordingItem>, currentUri: android.net.Uri?) {
+        fun submit(newItems: List<AudioRecordingItem>, currentUri: android.net.Uri?, synced: Set<String>) {
             items = newItems
             playingUri = currentUri
+            syncedNames = synced
             notifyDataSetChanged()
         }
 
@@ -903,6 +1018,7 @@ class MainActivity : AppCompatActivity() {
 
                 b.tvRowName.text = item.displayName
                 b.tvRowFormat.text = item.formatTag
+                b.ivRowSynced.visibility = if (syncedNames.contains(item.displayName)) View.VISIBLE else View.GONE
 
                 val dur = AudioRecorderService.formatClock(item.durationMs)
                 val size = formatSize(item.sizeBytes)

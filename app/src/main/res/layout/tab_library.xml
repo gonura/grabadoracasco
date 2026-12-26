@@ -22,6 +22,24 @@
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
+        <TextView
+            android:id="@+id/btnSyncLibraryNow"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_pill_cyan"
+            android:clickable="true"
+            android:drawablePadding="6dp"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingHorizontal="12dp"
+            android:text="Sincronizar"
+            android:textColor="@color/accent_cyan"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            app:drawableStartCompat="@drawable/ic_cloud_upload"
+            app:drawableTint="@color/accent_cyan" />
+
         <ImageButton
             android:id="@+id/btnRefreshLibrary"
             android:layout_width="38dp"
@@ -30,6 +48,35 @@
             android:contentDescription="Actualizar lista"
             android:src="@drawable/ic_refresh"
             app:tint="@color/text_secondary" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/layoutSyncBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="18dp"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:id="@+id/tvSyncStatusLine"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Nube local: configura tu servidor en Estudio"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp" />
+
+        <ProgressBar
+            android:id="@+id/progressSync"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="6dp"
+            android:layout_marginTop="4dp"
+            android:max="100"
+            android:progressTint="@color/accent_cyan"
+            android:visibility="gone" />
     </LinearLayout>
 
     <FrameLayout

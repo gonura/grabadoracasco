@@ -423,6 +423,7 @@ class AudioRecorderService : LifecycleService() {
             _messages.tryEmit("Grabación descartada")
         } else if (saved != null) {
             _libraryChanged.tryEmit(Unit)
+            com.gonura.grabadoracasco.sync.AutoSyncWorker.enqueueAfterRecording(this)
             _messages.tryEmit("Guardado: ${saved.fileName}")
         }
     }

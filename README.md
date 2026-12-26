@@ -26,6 +26,9 @@ Descarga el APK `app-release.apk` desde la sección **[Releases](https://github.
   - Reproducción con barra de progreso, saltos de ±10 s, control de velocidad (`1x`, `1.25x`, `1.5x`, `2x`), salto directo a marcadores, renombrado y compartir rápido.
 - **Panel Estudio / Laboratorio**:
   - Perfiles rápidos (`Moto HyperOS`, `Estilo Telegram`, `Llamada IN_CALL`, `Asistente Voz BT`, `Mic Teléfono`) y escáner de micrófonos conectados con opción de forzado manual.
+- **Respaldo automático por Wi-Fi / Tailscale**:
+  - Sincronización en segundo plano con `WorkManager` al detectar Wi-Fi (y botón manual **Sincronizar** con barra de progreso e indicador de archivos respaldados).
+  - Incluye servidor receptor ligero sin dependencias en `sync-server/` para PC Windows o servidor Linux.
 
 ## Compilación local
 

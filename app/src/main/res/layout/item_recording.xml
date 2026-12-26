@@ -50,6 +50,15 @@
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
+                <ImageView
+                    android:id="@+id/ivRowSynced"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginStart="6dp"
+                    android:contentDescription="Respaldado"
+                    android:src="@drawable/ic_cloud_done"
+                    android:visibility="gone" />
+
                 <TextView
                     android:id="@+id/tvRowFormat"
                     android:layout_width="wrap_content"
