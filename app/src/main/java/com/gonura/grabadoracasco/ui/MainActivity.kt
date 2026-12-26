@@ -119,6 +119,7 @@ class MainActivity : AppCompatActivity() {
         observePlayback()
         observeCloudSync()
         AutoSyncWorker.schedulePeriodic(this)
+        triggerAutoSyncIfOnWifi()
 
         binding.btnShareApp.setOnClickListener { shareAppLink() }
         binding.btnGrantPermissions.setOnClickListener { requestMissingPermissions() }
@@ -429,17 +430,25 @@ class MainActivity : AppCompatActivity() {
         st.btnTestSyncServer.setOnClickListener {
             val saved = saveSyncConfigFromUi()
             if (!saved.hasServerConfigured) {
-                Toast.makeText(this, "Ingresa la IP o URL de tu servidor", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Ingresa la IP de tu red de casa o Tailscale", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             st.tvStudioSyncResult.text = "Probando conexión..."
             lifecycleScope.launch {
-                val target = saved.primaryUrl.ifBlank { saved.fallbackUrl }
-                val res = CloudSyncManager.pingServer(target, saved.apiKey)
-                val msg = if (res.ok) {
-                    "Conectado a ${res.hostName} (${res.latencyMs} ms · ${res.freeSpaceText})"
-                } else {
-                    "Sin conexión a $target: ${res.error}"
+                val p1 = if (saved.primaryUrl.isNotBlank()) CloudSyncManager.pingServer(saved.primaryUrl, saved.apiKey, 2000) else null
+                val msg = when {
+                    p1?.ok == true -> "Red de casa OK · ${p1.hostName} (${p1.latencyMs} ms · ${p1.freeSpaceText})"
+                    saved.fallbackUrl.isNotBlank() -> {
+                        val p2 = CloudSyncManager.pingServer(saved.fallbackUrl, saved.apiKey, 3000)
+                        if (p2.ok) {
+                            "Tailscale OK · ${p2.hostName} (${p2.latencyMs} ms · ${p2.freeSpaceText})"
+                        } else if (!CloudSyncManager.isVpnActive(this@MainActivity)) {
+                            "No estás en la red de tu casa. Activa Tailscale para conectar con tu PC."
+                        } else {
+                            "Sin conexión: ${p2.error}"
+                        }
+                    }
+                    else -> "Sin conexión a ${saved.primaryUrl}: ${p1?.error ?: "revisa red"}"
                 }
                 st.tvStudioSyncResult.text = msg
                 Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
@@ -465,6 +474,23 @@ class MainActivity : AppCompatActivity() {
         syncPrefs.saveConfig(cfg)
         AutoSyncWorker.schedulePeriodic(this)
         return syncPrefs.loadConfig()
+    }
+
+    private fun triggerAutoSyncIfOnWifi() {
+        val cfg = syncPrefs.loadConfig()
+        if (!cfg.hasServerConfigured || !cfg.autoSyncOnWifi) return
+        if (cfg.wifiOnly && !CloudSyncManager.isOnWifiOrUnmetered(this)) return
+        lifecycleScope.launch {
+            val res = CloudSyncManager.syncAudioLibrary(this@MainActivity, forceManual = false)
+            binding.tabLibrary.tvSyncStatusLine.text = res.message
+            binding.tabStudio.tvStudioSyncResult.text = res.message
+            if (res.uploadedCount > 0) {
+                Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_SHORT).show()
+                refreshLibrary()
+            } else if (res.needsTailscale) {
+                Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun triggerManualSync() {
